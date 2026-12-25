@@ -1,6 +1,7 @@
 """Vector classroom and training curve. No external images or fonts."""
 
 import math
+from model import DIFFICULTY
 from PySide6.QtCore import Qt, QRectF, QPointF, Signal
 from PySide6.QtGui import QPainter, QPen, QFont, QColor
 from PySide6.QtWidgets import QWidget
@@ -179,7 +180,7 @@ def head(p, x, y, i, front=False):
             box(p, x + k, y + 3, 3, 5, base)
 
 
-def pupil(p, x, y, i, s, t, selected):
+def pupil(p, x, y, i, s, t, selected, confidence):
     p.save()
     p.translate(x, y)
     active = s.status == "Пишет"
@@ -206,7 +207,12 @@ def pupil(p, x, y, i, s, t, selected):
                 box(p, z - 1, d * z - 2, 2, 2, RED)
     else:
         phase = t * (2.5 + i % 4 * 0.45) + i * 2.7
-        move = round(math.sin(phase)) if active else 0
+        reading = (
+            active
+            and confidence is not None
+            and (t % 1) < (0.15 + 0.40 * (1 - confidence))
+        )
+        move = round(math.sin(phase)) if active and not reading else 0
         box(p, -12, -4, 8, 7, "#fff2d6")
         for k in (-3, -1, 1):
             box(p, -11, k, 5, 1, "#ac9f85")
@@ -220,7 +226,15 @@ def pupil(p, x, y, i, s, t, selected):
             box(p, 10, 4 + move, 3, 3, "#f2bd8c")
         else:
             box(p, -11, -4 + move, 2, 5, "#384966")
-        head(p, move if s.action == 1 else 0, move, i)
+        head(
+            p,
+            -2 if reading else move if s.action == 1 else 0,
+            move - 1 if reading else move,
+            i,
+        )
+        if reading and confidence < 0.60:
+            for z in range(3):
+                box(p, -9 + z * 3, -12 - (int(phase + z) % 2), 2, 2, "#fff5cf")
         panel(p, -7, 9, 14, 6, "#4c4547")
         box(p, -6, 10, 12, 1, "#776766")
         box(p, -6, 12, round(12 * s.answered / 100), 2, color)
@@ -287,7 +301,11 @@ class Classroom(QWidget):
                 8,
                 132,
                 22,
-                f"Вопрос  {min(100,r.time+1)} / 100" if pred else "Тест завершён",
+                (
+                    f"{DIFFICULTY[r.difficulty] if r.difficulty is not None else 'Вопрос'}   {r.time+1} / 100"
+                    if pred
+                    else "Тест завершён"
+                ),
                 "#f9f1d8",
                 9,
                 True,
@@ -317,7 +335,8 @@ class Classroom(QWidget):
             panel(p, -7, -9, 15, 10, "#343746")
             box(p, -2, -8, 5, 4, "#eee9df")
             box(p, 0, -6, 2, 5, "#ba5954")
-            head(p, 0, -13, 7, True)
+            look = (1 if u > x else -1) if pred else 0
+            head(p, look, -13, 7, True)
             p.restore()
             self.targets = []
             for desk in range(9):
@@ -333,7 +352,9 @@ class Classroom(QWidget):
                     p.save()
                     p.translate(u, v)
                     p.scale(1.13, 1.13)
-                    pupil(p, 0, 0, i, r.students[i], t, i == self.index)
+                    pupil(
+                        p, 0, 0, i, r.students[i], t, i == self.index, r.confidence[i]
+                    )
                     p.restore()
                     rect(
                         p,

@@ -4,6 +4,55 @@ from model import Room, Study, Prediction, SIZE, QUESTIONS, update
 
 
 class Tests(unittest.TestCase):
+    def test_levels(self):
+        study = Study()
+        initial = study.rooms[0].confidence.copy()
+        for r in study.rooms:
+            self.assertEqual(sorted(r.skills), sorted([0.45, 0.60, 0.75] * 6))
+            self.assertEqual(r.confidence, initial)
+            for k, p, c in zip(r.skills, r.success, r.confidence):
+                self.assertAlmostEqual(p - k, (-0.18 if r.difficulty else 0.18))
+                self.assertLessEqual(abs(c - p), 0.120001)
+            skills = list(r.skills)
+            r.reset(777)
+            self.assertEqual([s.skill for s in r.students], skills)
+
+    def test_legacy(self):
+        r = Room(variant=0)
+        self.assertEqual(r.success, [0.25] * SIZE)
+        self.assertEqual(len(r.observe(0)), 4)
+        self.assertEqual(r.prediction.strategy, -1)
+        self.assertIsNone(r.difficulty)
+
+    def test_coverage(self):
+        r = Room()
+        r.respond = lambda i, state: 0
+        r.run(0)
+        self.assertEqual(r.metrics()[12:], (0, 18))
+        self.assertLessEqual(max(r.attention) - min(r.attention), 3)
+        self.assertEqual(sum(r.used), QUESTIONS)
+        r.active = [r.recent[-1][0]]
+        self.assertEqual(r.predict().target, r.active[0])
+
+    def test_decay(self):
+        r = Room()
+        r.reset(0, True)
+        key = r.prediction.context
+        r.memory.counts[key] = [1, 2]
+        r.respond = lambda i, state: 0
+        r.step()
+        self.assertEqual(r.memory.counts[key], [0.98, 2.96])
+
+    def test_independent_variants(self):
+        for v in range(4):
+            r = Room(variant=v)
+            self.assertEqual(len(r.observe(0)), 4 + (v & 1))
+            self.assertEqual(r.prediction.strategy >= 0, bool(v & 2))
+            r.respond = lambda i, state: r.time % 2 if r.time < 2 else 1
+            r.step()
+            r.step()
+            self.assertEqual(r.metrics()[10], 1)
+
     def test_population(self):
         r = Room()
         self.assertEqual(len(r.students), 18)
@@ -32,9 +81,10 @@ class Tests(unittest.TestCase):
         r = Room()
         r.reset(0, True)
         target = r.prediction.target
+        context = r.prediction.context
         r.respond = lambda i, state: int(i != target)
         r.step()
-        self.assertEqual(r.memory.counts, {(target, False): [0, 1]})
+        self.assertEqual(r.memory.counts, {context: [0, 1]})
         self.assertAlmostEqual(r.reward, -0.85)
         self.assertEqual(r.correct, 1)
         self.assertEqual(r.hits, 0)
@@ -59,7 +109,7 @@ class Tests(unittest.TestCase):
     def test_forecast(self):
         r = Room()
         r.active = [4]
-        r.memory.counts[(4, False)] = [7, 8]
+        r.memory.counts[r.context(4)] = [7, 8]
         self.assertEqual(r.predict().probability, 0.8)
         r.students[4].warned = True
         self.assertEqual(r.predict().probability, 0.5)

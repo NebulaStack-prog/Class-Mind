@@ -1,4 +1,4 @@
-"""ClassMind 0.5. Independent tabular agents in a synthetic classroom."""
+"""ClassMind 0.6. Independent tabular agents in a synthetic classroom."""
 
 from dataclasses import dataclass, field
 import math
@@ -13,6 +13,9 @@ MODES = (
 )
 ACTIONS = ("Самостоятельно", "Телефон")
 EVAL = 100000
+VARIANTS = ("0.5 · исходная", "Только ученики", "Только учитель", "0.6 · полная")
+STRATEGIES = ("По прогнозу", "Равномерно", "Мало наблюдений")
+DIFFICULTY = ("Лёгкий", "Сложный")
 
 
 def choose(q, allowed, rng, epsilon):
@@ -29,6 +32,8 @@ def update(table, state, action, reward, future, width, alpha, gamma):
 
 @dataclass
 class Student:
+    skill: float = 0.25
+    switches: int = 0
     score: int = 0
     answered: int = 0
     action: int = -1
@@ -57,20 +62,30 @@ class Prediction:
     probability: float
     context: tuple
     state: tuple
+    strategy: int = -1
 
 
 class Room:
-    def __init__(self, mode=3, seed=28, memory=None):
+    def __init__(self, mode=3, seed=28, memory=None, variant=3):
         if mode not in range(4):
             raise ValueError("Unknown mode")
+        if variant not in range(4):
+            raise ValueError("Unknown variant")
+        self.variant = variant
         self.mode, self.seed = mode, seed
+        self.skills = [0.45, 0.60, 0.75] * 6 if variant & 1 else [0.25] * SIZE
+        random.Random(seed).shuffle(self.skills)
         self.memory = memory if memory is not None else Memory()
         self.reset(90000)
 
     def reset(self, episode, training=False):
         self.training = training
         self.eps = max(0.05, 0.32 * math.exp(-episode / 75)) if training else 0
-        self.students = [Student() for _ in range(SIZE)]
+        self.students = [Student(skill=k) for k in self.skills]
+        self.recent = []
+        self.repeats = 0
+        self.used = [0] * 3
+        self.attention = [0] * SIZE
         self.active = list(range(SIZE))
         self.time = self.hits = self.correct = self.majority_correct = self.attempts = 0
         self.audit_correct = 0
@@ -83,22 +98,74 @@ class Room:
         self.guesses = random.Random(key + "answers")
         self.observer = random.Random(key + "teacher")
         self.rng = [random.Random(key + str(i)) for i in range(SIZE)]
+        self.tasks = random.Random(key + "questions")
+        self.signals = random.Random(key + "confidence")
+        self.question()
         self.prediction = self.predict()
 
+    def question(self):
+        if not self.variant & 1:
+            self.difficulty = None
+            self.success = self.skills
+            self.confidence = [None] * SIZE
+            return
+        self.difficulty = self.tasks.choice((0, 1))
+        offset = (0.18, -0.18)[self.difficulty]
+        self.success = [k + offset for k in self.skills]
+        self.confidence = [
+            min(1.0, max(0.0, p + self.signals.uniform(-0.12, 0.12)))
+            for p in self.success
+        ]
+
+    def observe(self, i):
+        state = self.students[i].state(self.time, self.last[0] == i)
+        if self.variant & 1:
+            state += (self.confidence[i] >= 0.60,)
+        return state
+
+    def context(self, i):
+        base = (i, self.students[i].warned)
+        return base + (self.difficulty,) if self.variant & 2 else base
+
+    def teacher_state(self):
+        # Only observable information. The last three checks form a short memory.
+        return (self.difficulty, self.time // 25, sum(hit for _, hit in self.recent))
+
+    def candidates(self):
+        # Keep coverage balanced and avoid short loops. Relax cooldown if necessary.
+        least = min(self.attention[i] for i in self.active)
+        pool = [i for i in self.active if self.attention[i] < least + 3]
+        recent = {i for i, _ in self.recent}
+        return [i for i in pool if i not in recent] or pool
+
     def predict(self):
-        # No access to current actions or pupil Q values. Choose before responses.
-        if self.mode & 2:
-            q = self.memory.teacher.get(self.last, [0.0] * SIZE)
+        state = self.last
+        strategy = -1
+        if not self.mode & 2:
+            i = self.observer.choice(self.active)
+        elif not self.variant & 2:
+            q = self.memory.teacher.get(state, [0.0] * SIZE)
             i = choose(q, self.active, self.observer, self.eps)
         else:
-            i = self.observer.choice(self.active)
-        context = (i, self.students[i].warned)
-        return Prediction(i, self.forecast(i), context, self.last)
+            state = self.teacher_state()
+            q = self.memory.teacher.get(state, (0.0, 0.0, 0.0))
+            strategy = choose(q, (0, 1, 2), self.observer, self.eps)
+            pool = self.candidates()
+            if strategy == 0:
+                values = {j: self.forecast(j) for j in pool}
+            elif strategy == 1:
+                values = {j: -self.attention[j] for j in pool}
+            else:
+                values = {
+                    j: -self.memory.counts.get(self.context(j), (0, 0))[1] for j in pool
+                }
+            i = choose(values, pool, self.observer, 0)
+        return Prediction(i, self.forecast(i), self.context(i), state, strategy)
 
     def forecast(self, i):
         if not self.mode & 2:
             return 0.25
-        context = (i, self.students[i].warned)
+        context = self.context(i)
         hits, checks = self.memory.counts.get(context, (0, 0))
         return (hits + 1) / (checks + 2)
 
@@ -113,9 +180,7 @@ class Room:
         if self.done:
             return
         pred = self.prediction
-        states = {
-            i: self.students[i].state(self.time, self.last[0] == i) for i in self.active
-        }
+        states = {i: self.observe(i) for i in self.active}
         # Audit all forecasts before acting. Unchecked labels never update memory.
         forecasts = {i: self.forecast(i) > 0.5 for i in self.active}
         actions = {i: self.respond(i, states[i]) for i in self.active}
@@ -124,6 +189,15 @@ class Room:
         self.time += 1
         target = pred.target
         hit = actions[target]
+        self.attention[target] += 1
+        if pred.strategy >= 0:
+            self.used[pred.strategy] += 1
+        self.repeats += int(any(i == target for i, _ in self.recent))
+        self.recent = (self.recent + [(target, hit)])[-3:]
+        self.last = (target, bool(hit))
+        success = self.success
+        if self.time < QUESTIONS:
+            self.question()
         phones = sum(actions.values())
         self.hits += hit
         self.expected += phones / len(self.active)
@@ -140,6 +214,7 @@ class Room:
         for i in self.active:
             s = self.students[i]
             before = s.score
+            s.switches += int(s.action >= 0 and s.action != actions[i])
             s.action = actions[i]
             s.phones += s.action
             s.checks += int(i == target)
@@ -154,7 +229,7 @@ class Room:
                     s.warned = True
                     outcome = "Предупреждение"
             else:
-                s.score += int(s.action or rolls[i] < 0.25)
+                s.score += int(s.action or rolls[i] < success[i])
                 outcome = ACTIONS[s.action]
             if s.status != "Удалён":
                 if self.time == QUESTIONS:
@@ -166,24 +241,34 @@ class Room:
             elif self.mode & 1:
                 table = self.memory.pupils[i]
                 future = (
-                    max(table.get(s.state(self.time, i == target), (0.0, 0.0)))
+                    max(table.get(self.observe(i), (0.0, 0.0)))
                     if s.status == "Пишет"
                     else 0.0
                 )
                 update(
                     table, states[i], s.action, s.score - before, future, 2, 0.18, 1.0
                 )
-        self.last = (target, bool(hit))
         self.active = survivors
         self.done = not survivors
         if self.training and self.mode & 2:
             counts = self.memory.counts.setdefault(pred.context, [0, 0])
+            if self.variant & 2:
+                counts[0] *= 0.98
+                counts[1] *= 0.98
             counts[0] += hit
             counts[1] += 1
             table = self.memory.teacher
-            next_q = table.get(self.last, [0.0] * SIZE)
-            future = max((next_q[i] for i in survivors), default=0.0)
-            update(table, pred.state, target, reward, future, SIZE, 0.12, 0.9)
+            if self.variant & 2:
+                future = (
+                    max(table.get(self.teacher_state(), (0.0, 0.0, 0.0)))
+                    if survivors
+                    else 0.0
+                )
+                update(table, pred.state, pred.strategy, reward, future, 3, 0.12, 0.9)
+            else:
+                next_q = table.get(self.last, [0.0] * SIZE)
+                future = max((next_q[i] for i in survivors), default=0.0)
+                update(table, pred.state, target, reward, future, SIZE, 0.12, 0.9)
         self.prediction = None if self.done else self.predict()
 
     def metrics(self):
@@ -200,6 +285,10 @@ class Room:
             self.reward,
             100 * self.attempts / total,
             100 * self.audit_correct / total,
+            sum(s.switches for s in self.students) / SIZE,
+            max(self.attention),
+            100 * self.repeats / n,
+            sum(v > 0 for v in self.attention),
         )
 
     def run(self, episode, training=False):
@@ -214,9 +303,10 @@ def average(samples):
 
 
 class Study:
-    def __init__(self, seed=28):
+    def __init__(self, seed=28, variant=3):
+        self.variant = variant
         self.seed = seed
-        self.rooms = [Room(mode, seed) for mode in range(4)]
+        self.rooms = [Room(mode, seed, variant=variant) for mode in range(4)]
         self.episodes = 0
         self.curves = [[] for _ in MODES]
 
@@ -227,7 +317,7 @@ class Study:
             self.episodes += 1
 
     def demo(self, mode):
-        return Room(mode, self.seed, self.rooms[mode].memory)
+        return Room(mode, self.seed, self.rooms[mode].memory, self.variant)
 
     def evaluate(self, runs=20):
         results = []

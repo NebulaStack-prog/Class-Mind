@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
 )
 
-from model import Study, MODES, ACTIONS, SIZE, average
+from model import VARIANTS, STRATEGIES, Study, MODES, ACTIONS, SIZE, average
 from view import Classroom, Chart, MINT, FAINT, INK, GOLD
 
 STYLE = """
@@ -77,7 +77,7 @@ class App(QWidget):
         super().__init__()
         self.setWindowTitle("ClassMind  •  NESTIMS Research")
         self.setStyleSheet(STYLE)
-        self.resize(1160, 800)
+        self.resize(1180, 820)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.train_timer = QTimer(self)
@@ -95,7 +95,7 @@ class App(QWidget):
         root.setSpacing(12)
         top = QHBoxLayout()
         top.addWidget(label("ClassMind", 26, MINT, True))
-        top.addWidget(label("   /   NESTIMS   RESEARCH     0.5", 12, FAINT, True))
+        top.addWidget(label("   /   NESTIMS   RESEARCH     0.6", 12, FAINT, True))
         top.addStretch()
         self.status = label("", 13, MINT, True)
         top.addWidget(self.status)
@@ -175,6 +175,9 @@ class App(QWidget):
         labbox.addLayout(line)
         self.episodes = spin(1, 5000, 300)
         self.train = button("Обучить B, C и D", self.begin, True)
+        self.variant = combo(VARIANTS)
+        self.variant.setCurrentIndex(3)
+        self.variant.setAccessibleName("Модель для новой серии")
         self.seed = spin(0, 99999, 28)
         self.seed.setAccessibleName("Seed новой серии")
         self.episodes.setAccessibleName("Дополнительные эпизоды")
@@ -184,6 +187,7 @@ class App(QWidget):
             label("Эпизоды"),
             self.episodes,
             self.train,
+            self.variant,
             label("Seed"),
             self.seed,
             self.reset_btn,
@@ -192,7 +196,7 @@ class App(QWidget):
         line.addStretch()
         line.addWidget(self.progress)
         self.explain = label(
-            "A – фиксированные стратегии. B – Q-learning у учеников. C – у учителя. D – у обеих сторон. Новая серия сбрасывает обучение.",
+            "A – фиксированные стратегии. B – Q-learning у учеников. C – у учителя. D – у обеих сторон. Модель и Seed применяются кнопкой «Новая серия» со сбросом обучения.",
             12,
             FAINT,
         )
@@ -204,6 +208,8 @@ class App(QWidget):
         labbox.addWidget(self.chart, 1)
         self.caption = label("", 13, INK, True)
         labbox.addWidget(self.caption)
+        self.behaviour = label("", 13, GOLD, True)
+        labbox.addWidget(self.behaviour)
         self.audit = label("", 13, MINT, True)
         labbox.addWidget(self.audit)
         self.table = self.grid(
@@ -237,7 +243,9 @@ class App(QWidget):
         self.people = self.grid(
             [
                 "Ученик",
-                "Парта",
+                "База",
+                "Уверен.",
+                "Смены",
                 "Вопросов",
                 "Сам",
                 "Телефон",
@@ -254,6 +262,8 @@ class App(QWidget):
         root.addWidget(self.note)
         self.mode.currentIndexChanged.connect(self.restart)
         self.tabs.currentChanged.connect(self.switch_tab)
+        self.variant.currentIndexChanged.connect(self.pending)
+        self.seed.valueChanged.connect(self.pending)
         self.new()
 
     def grid(self, headers, n):
@@ -266,11 +276,19 @@ class App(QWidget):
         grid.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         return grid
 
+    def pending(self):
+        changed = (
+            self.variant.currentIndex() != self.study.variant
+            or self.seed.value() != self.study.seed
+        )
+        self.train.setEnabled(not changed and self.study.episodes < 90000)
+        self.reset_btn.setText("Применить и сбросить" if changed else "Новая серия")
+
     def new(self):
         self.train.setText("Обучить B, C и D")
         self.rows = []
-        self.study = Study(self.seed.value())
-        self.train.setEnabled(True)
+        self.study = Study(self.seed.value(), self.variant.currentIndex())
+        self.pending()
         self.restart()
         self.evaluate()
 
@@ -292,11 +310,15 @@ class App(QWidget):
         self.chart.update()
         if self.rows:
             row = self.rows[m]
+            self.behaviour.setText(
+                f"Смены действий на ученика  {row[10]:.2f}     /     максимум проверок одного  {row[11]:.2f}     /     повтор за 3 шага  {row[12]:.1f}%     /     охват  {row[13]:.1f} из 18"
+            )
             self.audit.setText(
                 f"{'ABCD'[m]}  /  Прогноз по всему классу {row[9]:.2f}%     •     всегда «сам» {100-row[8]:.2f}%     •     награда учителя {row[7]:+.2f}"
             )
         else:
             self.audit.clear()
+            self.behaviour.clear()
 
     def toggle(self):
         if self.timer.isActive():
@@ -352,6 +374,8 @@ class App(QWidget):
             if p
             else f"Награда учителя {r.reward:+.2f}"
         )
+        if p and p.strategy >= 0:
+            self.prob.setText(self.prob.text() + "\nВыбор · " + STRATEGIES[p.strategy])
         if r.history:
             prev, hit, reward = r.history[-1]
             self.latest.setText(
@@ -368,17 +392,23 @@ class App(QWidget):
         )
         self.status.setText(f"Вопросов  {r.time}/100")
         self.note.setText(
-            f"Seed {self.study.seed}   /   {self.study.episodes} эпизодов   /   Показ без обучения. На партах видны прошлые действия. Луч указывает следующую проверку."
+            f"{VARIANTS[r.variant]}    /    Seed {self.study.seed}    /    {self.study.episodes} эпизодов    /    Показ без обучения. Действия за прошлый вопрос, луч – следующая проверка."
         )
         self.inspect()
         if self.tabs.currentIndex() == 2:
             self.summary.setText(
-                f"Текущий показ   ·   {r.time} вопросов   ·   выбери строку для перехода к ученику"
+                f"Вопросов {r.time}   /   Проверено {sum(n>0 for n in r.attention)} из 18   /   Повторов за 3 шага {r.repeats}   /   Нажми на строку для перехода"
             )
             for i, s in enumerate(r.students):
                 values = (
                     i + 1,
-                    i // 2 + 1,
+                    f"{s.skill:.0%}",
+                    (
+                        f"{r.confidence[i]:.0%}"
+                        if r.variant & 1 and s.status == "Пишет"
+                        else "–"
+                    ),
+                    s.switches,
                     s.answered,
                     s.answered - s.phones,
                     s.phones,
@@ -398,6 +428,12 @@ class App(QWidget):
         self.details.setText(
             f"{s.status}   ·   баллы {s.score}   ·   поимки {s.caught}\nСам {s.answered-s.phones}   ·   телефон {s.phones}   ·   проверок {s.checks}"
         )
+        if self.room.variant & 1:
+            conf = f"{self.room.confidence[i]:.0%}" if s.status == "Пишет" else "–"
+            self.details.setText(
+                self.details.text()
+                + f"\nБаза {s.skill:.0%}   ·   уверенность {conf}\nСмен действий {s.switches}"
+            )
         self.history.setPlainText(
             "\n".join(f"{n:3}   {a}   ·   {v}" for n, a, v in reversed(s.log[-10:]))
             or "Здесь появится история ответов."
@@ -412,7 +448,7 @@ class App(QWidget):
         self.target_count = min(90000, self.study.episodes + self.episodes.value())
         self.timer.stop()
         self.board.sync(False, 1)
-        for w in (self.mode, self.reset_btn, self.seed, self.episodes):
+        for w in (self.mode, self.reset_btn, self.seed, self.episodes, self.variant):
             w.setEnabled(False)
         for i in (0, 2):
             self.tabs.setTabEnabled(i, False)
@@ -439,7 +475,7 @@ class App(QWidget):
 
     def finish_training(self):
         self.train_timer.stop()
-        for w in (self.mode, self.reset_btn, self.seed, self.episodes):
+        for w in (self.mode, self.reset_btn, self.seed, self.episodes, self.variant):
             w.setEnabled(True)
         for i in (0, 2):
             self.tabs.setTabEnabled(i, True)
