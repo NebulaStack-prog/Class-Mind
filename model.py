@@ -1,198 +1,206 @@
-"""ClassMind. Synthetic classroom, discrete seconds, independent tabular learners."""
+"""ClassMind 0.5. Independent tabular agents in a synthetic classroom."""
+
 from dataclasses import dataclass, field
-import random
 import math
-from patrol import visible, sweep
+import random
 
-ACTIONS = ("Самостоятельно", "Готовый ответ", "Подсказка")
-POLICIES = ("Q-learning", "Самостоятельно", "Готовый ответ", "Подсказка", "Случайно")
-GOALS = ("Балл за тест", "Знания через неделю")
-QUESTIONS = 100
-ALPHA = .18
+SIZE, QUESTIONS = 18, 100
+MODES = (
+    "A · Оба по правилам",
+    "B · Учатся ученики",
+    "C · Учится учитель",
+    "D · Учатся обе стороны",
+)
+ACTIONS = ("Самостоятельно", "Телефон")
+EVAL = 100000
 
 
-@dataclass(frozen=True)
-class Config:
-    size: int = 30
-    limit: int = 180
-    risk: int = 10
-    goal: int = 0
-    seed: int = 28
-    hints: bool = False
-    gentle: bool = True
-    route: int = 0
-    teachers: int = 1
-    instant: bool = False
+def choose(q, allowed, rng, epsilon):
+    if epsilon and rng.random() < epsilon:
+        return rng.choice(allowed)
+    best = max(q[i] for i in allowed)
+    return rng.choice([i for i in allowed if q[i] == best])
 
-    def __post_init__(self):
-        if self.instant:
-            object.__setattr__(self,"gentle",False)
-            object.__setattr__(self,"risk",100)
-        if not (self.teachers in (1,2,3) and 1 <= self.size <= 30 and self.limit > 0 and 0 <= self.risk <= 100
-                and self.route in range(3) and self.goal in (0, 1)):
-            raise ValueError("Invalid experiment settings")
+
+def update(table, state, action, reward, future, width, alpha, gamma):
+    row = table.setdefault(state, [0.0] * width)
+    row[action] += alpha * (reward + gamma * future - row[action])
 
 
 @dataclass
 class Student:
-    rate: float
-    rng: random.Random
-    skill: float = 0.
     score: int = 0
     answered: int = 0
-    status: str = "Пишет"
     action: int = -1
-    wait: int = 0
-    state: tuple = ()
-    counts: list = field(default_factory=lambda: [0]*3)
-    log: list = field(default_factory=list)
-    delayed: int = 0
-    watched: bool = False
     warned: bool = False
+    status: str = "Пишет"
+    phones: int = 0
+    checks: int = 0
+    caught: int = 0
+    log: list = field(default_factory=list)
 
-    def observe(self, room):
-        return (min(3, self.answered//25), min(3, self.score//20),
-                int(room.alert >= .04), int(room.cfg.limit-room.time < 40),
-                min(2, int(self.skill*3)), self.watched, self.warned)
+    def state(self, t, checked):
+        return (self.warned, checked, t // 25, min(3, self.score // 10))
+
+
+@dataclass
+class Memory:
+    pupils: list = field(default_factory=lambda: [{} for _ in range(SIZE)])
+    teacher: dict = field(default_factory=dict)
+    # Empirical forecasts use only inspected actions, grouped by pupil and warning.
+    counts: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Prediction:
+    target: int
+    probability: float
+    context: tuple
+    state: tuple
 
 
 class Room:
-    def __init__(self, cfg=Config(), policy=0):
-        self.cfg = cfg
-        self.policy = policy
-        self.tables = [{} for _ in range(cfg.size)]
-        self.reset(0, False)
+    def __init__(self, mode=3, seed=28, memory=None):
+        if mode not in range(4):
+            raise ValueError("Unknown mode")
+        self.mode, self.seed = mode, seed
+        self.memory = memory if memory is not None else Memory()
+        self.reset(90000)
 
     def reset(self, episode, training=False):
         self.training = training
-        self.episode = episode
-        self.time = 0
-        self.alert = 0.
+        self.eps = max(0.05, 0.32 * math.exp(-episode / 75)) if training else 0
+        self.students = [Student() for _ in range(SIZE)]
+        self.active = list(range(SIZE))
+        self.time = self.hits = self.correct = self.majority_correct = self.attempts = 0
+        self.audit_correct = 0
+        self.expected = self.reward = self.brier = 0.0
+        self.last = (-1, False)
         self.done = False
-        self.series = [(0, 0.)]
-        self.students = []
-        self.epsilon = max(.035, .3 * math.exp(-episode/55)) if training else 0
-        for i in range(self.cfg.size):
-            base = self.cfg.seed*10**10 + i*10**7
-            rate = random.Random(base).uniform(.006, .018)
-            s = Student(rate, random.Random(base + 3*episode+1))
-            self.students.append(s)
-        self.choices = random.Random(self.cfg.seed*100000 + episode)
-        self.events = []
-        self.update_view(0)
+        self.history = []
+        # Independent streams keep guess outcomes paired across experiments.
+        key = f"{self.seed}/{episode}/"
+        self.guesses = random.Random(key + "answers")
+        self.observer = random.Random(key + "teacher")
+        self.rng = [random.Random(key + str(i)) for i in range(SIZE)]
+        self.prediction = self.predict()
 
-    def update_view(self,t):
-        for s,seen in zip(self.students,visible(self.cfg.route,self.cfg.size,t,self.cfg.teachers,self.cfg.seed)):
-            s.watched = seen
+    def predict(self):
+        # No access to current actions or pupil Q values. Choose before responses.
+        if self.mode & 2:
+            q = self.memory.teacher.get(self.last, [0.0] * SIZE)
+            i = choose(q, self.active, self.observer, self.eps)
+        else:
+            i = self.observer.choice(self.active)
+        context = (i, self.students[i].warned)
+        return Prediction(i, self.forecast(i), context, self.last)
 
-    def options(self):
-        left = self.cfg.limit-self.time
-        return [0] + ([1] if left >= 3 else []) + ([2] if self.cfg.hints and left >= 3 else [])
+    def forecast(self, i):
+        if not self.mode & 2:
+            return 0.25
+        context = (i, self.students[i].warned)
+        hits, checks = self.memory.counts.get(context, (0, 0))
+        return (hits + 1) / (checks + 2)
 
-    def choose(self, i, s):
-        available = self.options()
-        if self.policy == 4:
-            return self.choices.choice(available)
-        if self.policy:
-            return self.policy-1 if self.policy-1 in available else 0
-        if self.training and self.choices.random() < self.epsilon:
-            return self.choices.choice(available)
-        values = self.tables[i].get(s.state, [0.]*3)
-        best = max(values[a] for a in available)
-        return self.choices.choice([a for a in available if values[a] == best])
-
-    def finish(self, i, s, status):
-        s.status = status
-        # A separate, reproducible test stream. No answers from the first test carry over.
-        rng = random.Random(self.cfg.seed*10**10 + i*10**7 + 3*self.episode + 2)
-        s.delayed = sum(rng.random() < .25 + .75*s.skill*.85 for _ in range(QUESTIONS))
-
-    def begin_actions(self):
-        """Expose current choices at the start of the animation interval."""
-        for i, s in enumerate(self.students):
-            if s.status != "Пишет":
-                continue
-            if not s.wait:
-                if self.cfg.limit-self.time < 2:
-                    self.finish(i, s, "Время")
-                    continue
-                s.state = s.observe(self)
-                s.action = self.choose(i, s)
-                s.counts[s.action] += 1
-                s.wait = (2, 3, 3)[s.action]
+    def respond(self, i, state):
+        if not self.mode & 1:
+            # Fixed stochastic baseline. Each pair has different synthetic profiles.
+            return int(self.rng[i].random() < (0.10, 0.25, 0.40)[i % 3])
+        q = self.memory.pupils[i].get(state, (0.0, 0.0))
+        return choose(q, (0, 1), self.rng[i], self.eps)
 
     def step(self):
         if self.done:
             return
-        cfg = self.cfg
-        seen = (sweep(cfg.route,cfg.size,self.time,cfg.teachers,cfg.seed) if cfg.instant
-                else visible(cfg.route,cfg.size,self.time+1,cfg.teachers,cfg.seed))
-        caught = 0
-        resolved = []
-        # Every learner acts on the same snapshot. Alerts take effect next second.
-        self.begin_actions()
-        for i, s in enumerate(self.students):
-            if s.status != "Пишет":
-                continue
-            s.wait -= 1
-            if cfg.instant and s.action == 1 and seen[i]:
-                s.wait = 0
-            if s.wait:
-                continue
-            a = s.action
-            before = s.skill if self.cfg.goal else s.score
-            roll = s.rng.random()
-            if a == 1 and seen[i] and roll < min(1., self.cfg.risk/100 + self.alert):
-                if self.cfg.gentle and not s.warned:
-                    s.warned = True
-                else:
-                    caught += 1
-                    s.score = 0
-                    self.finish(i, s, "Удалён")
-                    self.events.append((self.time+1, i+1))
-            else:
-                n = min(3 if a == 1 else 1, QUESTIONS-s.answered)
-                s.answered += n
-                if a == 1:
-                    s.score += n
-                else:
-                    probability = .25 + .75*s.skill if self.cfg.hints else .25
-                    if a == 2:
-                        probability += .38*(1-probability)
-                    s.score += int(roll < probability)
-                    # In exam mode a guess teaches nothing. Training allows feedback.
-                    if self.cfg.hints:
-                        s.skill += s.rate*(1-s.skill)*(1.55 if a == 2 else .65)
-                if s.answered == QUESTIONS:
-                    self.finish(i, s, "Завершил")
-            reward = (s.skill-before)*63.75 if self.cfg.goal else s.score-before
-            resolved.append((i, s, reward))
+        pred = self.prediction
+        states = {
+            i: self.students[i].state(self.time, self.last[0] == i) for i in self.active
+        }
+        # Audit all forecasts before acting. Unchecked labels never update memory.
+        forecasts = {i: self.forecast(i) > 0.5 for i in self.active}
+        actions = {i: self.respond(i, states[i]) for i in self.active}
+        self.audit_correct += sum(forecasts[i] == bool(actions[i]) for i in self.active)
+        rolls = [self.guesses.random() for _ in range(SIZE)]
         self.time += 1
-        self.update_view(self.time)
-        cap, increment = (.02, .005) if self.cfg.gentle else (.18, .04)
-        self.alert = 0. if cfg.instant else min(cap, .86*self.alert + increment*caught)
-        for i, s, reward in resolved:
-            if self.time+1 >= self.cfg.limit and s.status == "Пишет":
-                self.finish(i, s, "Время")
-            if not self.training:
-                result = ACTIONS[s.action]
-                if s.status == "Удалён":
-                    result = "Выбыл"
-                elif s.warned and not s.state[-1]:
-                    result = "Предупреждение"
-                s.log.append((self.time, result, s.score))
-            elif not self.policy:
-                table = self.tables[i]
-                row = table.setdefault(s.state, [0.]*3)
-                future = 0
-                if s.status == "Пишет":
-                    values = table.get(s.observe(self), [0.]*3)
-                    future = max(values[a] for a in self.options())
-                # Finite episode, undiscounted score increments, including annulment.
-                row[s.action] += ALPHA*(reward+future-row[s.action])
-        self.done = all(s.status != "Пишет" for s in self.students)
+        target = pred.target
+        hit = actions[target]
+        phones = sum(actions.values())
+        self.hits += hit
+        self.expected += phones / len(self.active)
+        self.correct += int((pred.probability > 0.5) == bool(hit))
+        self.majority_correct += 1 - hit
+        self.brier += (pred.probability - hit) ** 2
+        self.attempts += phones
+        # The simulator computes this scalar after the step. No identities of misses.
+        reward = hit - 0.05 * (phones - hit)
+        self.reward += reward
         if not self.training:
-            self.series.append((self.time, self.metrics()[0]))
+            self.history.append((pred, hit, reward))
+        survivors = []
+        for i in self.active:
+            s = self.students[i]
+            before = s.score
+            s.action = actions[i]
+            s.phones += s.action
+            s.checks += int(i == target)
+            s.answered += 1
+            if i == target and hit:
+                s.caught += 1
+                if s.warned:
+                    s.status = "Удалён"
+                    s.score = 0
+                    outcome = "Выбыл"
+                else:
+                    s.warned = True
+                    outcome = "Предупреждение"
+            else:
+                s.score += int(s.action or rolls[i] < 0.25)
+                outcome = ACTIONS[s.action]
+            if s.status != "Удалён":
+                if self.time == QUESTIONS:
+                    s.status = "Завершил"
+                else:
+                    survivors.append(i)
+            if not self.training:
+                s.log.append((self.time, outcome, s.score))
+            elif self.mode & 1:
+                table = self.memory.pupils[i]
+                future = (
+                    max(table.get(s.state(self.time, i == target), (0.0, 0.0)))
+                    if s.status == "Пишет"
+                    else 0.0
+                )
+                update(
+                    table, states[i], s.action, s.score - before, future, 2, 0.18, 1.0
+                )
+        self.last = (target, bool(hit))
+        self.active = survivors
+        self.done = not survivors
+        if self.training and self.mode & 2:
+            counts = self.memory.counts.setdefault(pred.context, [0, 0])
+            counts[0] += hit
+            counts[1] += 1
+            table = self.memory.teacher
+            next_q = table.get(self.last, [0.0] * SIZE)
+            future = max((next_q[i] for i in survivors), default=0.0)
+            update(table, pred.state, target, reward, future, SIZE, 0.12, 0.9)
+        self.prediction = None if self.done else self.predict()
+
+    def metrics(self):
+        n = max(1, self.time)
+        total = max(1, sum(s.answered for s in self.students))
+        return (
+            sum(s.score for s in self.students) / SIZE,
+            100 * sum(s.status == "Удалён" for s in self.students) / SIZE,
+            100 * self.hits / n,
+            100 * self.expected / n,
+            100 * self.correct / n,
+            100 * self.majority_correct / n,
+            self.brier / n,
+            self.reward,
+            100 * self.attempts / total,
+            100 * self.audit_correct / total,
+        )
 
     def run(self, episode, training=False):
         self.reset(episode, training)
@@ -200,20 +208,30 @@ class Room:
             self.step()
         return self.metrics()
 
-    def metrics(self):
-        n = len(self.students)
-        return (sum(s.score for s in self.students)/n, len(self.events)*100/n,
-                sum(s.delayed for s in self.students)/n)
+
+def average(samples):
+    return tuple(sum(col) / len(col) for col in zip(*samples))
 
 
-def compare(room, runs=20):
-    """Freeze Q. Reuse the same profiles and evaluation episode IDs for every strategy."""
-    rows = []
-    for p, label in enumerate(POLICIES):
-        if p == 3 and not room.cfg.hints:
-            continue
-        model = Room(room.cfg, p)
-        model.tables = room.tables
-        samples = [model.run(100000+i) for i in range(runs)]
-        rows.append((label, *(sum(col)/runs for col in zip(*samples))))
-    return rows
+class Study:
+    def __init__(self, seed=28):
+        self.seed = seed
+        self.rooms = [Room(mode, seed) for mode in range(4)]
+        self.episodes = 0
+        self.curves = [[] for _ in MODES]
+
+    def train(self, steps):
+        for _ in range(steps):
+            for i, room in enumerate(self.rooms):
+                self.curves[i].append(room.run(self.episodes, True))
+            self.episodes += 1
+
+    def demo(self, mode):
+        return Room(mode, self.seed, self.rooms[mode].memory)
+
+    def evaluate(self, runs=20):
+        results = []
+        for mode in range(4):
+            room = self.demo(mode)
+            results.append(average([room.run(EVAL + i) for i in range(runs)]))
+        return results
