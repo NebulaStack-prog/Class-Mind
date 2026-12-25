@@ -30,7 +30,7 @@ def text(p, x,y,w,h,caption,color=INK,size=12,bold=False):
 
 from PySide6.QtGui import QPolygonF, QPixmap
 from PySide6.QtCore import QTimer
-from patrol import seats, pose, HALF, REACH
+from patrol import seats, teacher, HALF, REACH
 import random
 import time
 
@@ -143,9 +143,9 @@ def pupil(p,x,y,i,s,t,selected):
     if s.status=="Удалён":
         for z in range(-5,6):
             for d in (-1,1):
-                box(p,z,d*z,4,4,EDGE)
+                box(p,z-2,d*z-3,4,4,EDGE)
         for z in range(-5,6):
-            for d in (-1,1): box(p,z+1,d*z+1,2,2,RED)
+            for d in (-1,1): box(p,z-1,d*z-2,2,2,RED)
     else:
         phase=t*(2.5+i%4*.45)+i*2.7
         move=round(math.sin(phase)) if active else 0
@@ -208,7 +208,7 @@ class Classroom(QWidget):
         r=self.room
         if not r:return
         t=r.time+(min(1,(time.monotonic()-self.start)*1000/self.interval) if self.running else 0)
-        x,y,a=pose(r.cfg.route,t)
+        staff=[teacher(r.cfg.route,t,j,r.cfg.teachers,r.cfg.seed) for j in range(r.cfg.teachers)]
         k=min(self.width()/400,self.height()/300)
         ox,oy=(self.width()-400*k)/2,(self.height()-300*k)/2
         with QPainter(self) as p:
@@ -216,30 +216,36 @@ class Classroom(QWidget):
             p.scale(k,k)
             p.drawPixmap(0,0,self.bg)
             text(p,134,8,132,22,f"{r.time:03} / {r.cfg.limit} с    •    {r.cfg.size} уч.","#f9f1d8",9,True)
+            for j,(x,y,a,stopped) in enumerate(staff):
+                p.save()
+                p.setClipRect(QRectF(23,33,354,261))
+                arc=[(x+REACH*math.cos(a+HALF*j/24),y+REACH*math.sin(a+HALF*j/24)) for j in range(-24,25)]
+                poly(p,[(x,y)]+arc,("#4cfff188","#475ce1ff","#47e6a3ff")[j])
+                p.setPen(QPen(QColor(("#fff7ae","#99edff","#efb6ff")[j]),1))
+                p.drawPolyline(QPolygonF([QPointF(u,v) for u,v in [(x,y)]+arc+[(x,y)]]))
+                p.restore()
             self.targets=[]
             for i,(u,v) in enumerate(seats(r.cfg.size)):
                 pupil(p,u,v,i,r.students[i],t,i==self.index)
                 self.targets.append(QRectF(ox+(u-21)*k,oy+(v-15)*k,42*k,32*k))
-            p.save()
-            p.setClipRect(QRectF(23,33,354,261))
-            arc=[(x+REACH*math.cos(a+HALF*j/24),y+REACH*math.sin(a+HALF*j/24)) for j in range(-24,25)]
-            poly(p,[(x,y)]+arc,"#4cfff188")
-            p.setPen(QPen(QColor("#e9fff7ae"),1))
-            p.drawPolyline(QPolygonF([QPointF(u,v) for u,v in [(x,y)]+arc+[(x,y)]]))
-            p.restore()
-            p.translate(round(x),round(y))
-            box(p,-8,3,17,4,"#550e0e1b")
-            stride=round(2*math.sin(t*4))
-            for d in [-1,1]:box(p,3*d-2,-1+d*stride,4,6,EDGE)
-            panel(p,-7,-9,15,10,"#343746")
-            box(p,-2,-8,5,4,"#eee9df")
-            box(p,0,-6,2,5,"#ba5954")
-            head(p,0,-13,7,math.sin(a)>-.5)
-            if abs(math.cos(a))>.8:
-                d=1 if math.cos(a)>0 else -1
-                box(p,-4 if d==1 else 0,-14,5,7,"#422a28")
-                box(p,4*d,-12,1,2,EDGE)
-            for d in [-1,1]:box(p,d*7-1,-4+d*stride,3,4,"#edb584")
+            for j,(x,y,a,stopped) in enumerate(staff):
+                p.save()
+                p.translate(round(x),round(y))
+                box(p,-8,3,17,4,"#550e0e1b")
+                stride=0 if stopped else round(2*math.sin(t*4))
+                for d in [-1,1]:box(p,3*d-2,-1+d*stride,4,6,EDGE)
+                panel(p,-7,-9,15,10,("#343746","#21556d","#673e68")[j])
+                box(p,-2,-8,5,4,"#eee9df")
+                box(p,0,-6,2,5,"#ba5954")
+                head(p,0,-13,7+j,math.sin(a)>-.5)
+                if abs(math.cos(a))>.8:
+                    d=1 if math.cos(a)>0 else -1
+                    box(p,-4 if d==1 else 0,-14,5,7,"#422a28")
+                    box(p,4*d,-12,1,2,EDGE)
+                for d in [-1,1]:box(p,d*7-1,-4+d*stride,3,4,"#edb584")
+                if stopped:
+                    box(p,-4,-23,8,2,("#fff7ae","#99edff","#efb6ff")[j])
+                p.restore()
 
 
 class Chart(QWidget):

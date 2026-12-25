@@ -81,7 +81,7 @@ class App(QWidget):
         root.setSpacing(12)
         top=QHBoxLayout()
         top.addWidget(label("ClassMind",26,MINT,True))
-        top.addWidget(label("   /   NESTIMS   RESEARCH     0.3",12,FAINT,True))
+        top.addWidget(label("   /   NESTIMS   RESEARCH     0.4",12,FAINT,True))
         top.addStretch()
         self.status=label("",13,MINT,True)
         top.addWidget(self.status)
@@ -96,24 +96,31 @@ class App(QWidget):
         self.limit=combo(["180 с","240 с","300 с"])
         self.risk=spin(0,100,10)
         self.route=combo(ROUTES)
-        self.rules=combo(["Мягкие","Строгие"])
+        self.rules=combo(["Мягкие","Строгие","Сразу"])
+        self.teachers=spin(1,3,1)
+        self.rules.currentIndexChanged.connect(self.rules_changed)
         self.seed=spin(0,99999,28)
         self.goal=combo(GOALS)
         self.mode.currentIndexChanged.connect(self.mode_changed)
         self.goal.setEnabled(False)
-        self.inputs=[self.mode,self.count,self.limit,self.risk,self.rules,self.route,self.seed,self.goal]
-        for widget,name in zip(self.inputs,("Сценарий","Ученики","Время","Риск, %","Правила","Маршрут","Seed","Цель агента")):
+        self.inputs=[self.mode,self.count,self.limit,self.goal,self.teachers,self.route,self.rules,self.risk,self.seed]
+        lower=QHBoxLayout()
+        for widget,name in zip(self.inputs,("Сценарий","Ученики","Время","Цель агента","Преподаватели","Маршрут","Правила","Риск, %","Seed")):
             col=QVBoxLayout()
             col.addWidget(label(name,12,FAINT))
             widget.setAccessibleName(name)
             col.addWidget(widget)
-            controls.addLayout(col)
+            (controls if widget in self.inputs[:4] else lower).addLayout(col)
         self.apply=button("Применить",self.new)
         controls.addWidget(self.apply,0,Qt.AlignmentFlag.AlignBottom)
         box=QVBoxLayout(self.panel)
         box.setContentsMargins(0,0,0,0)
         box.addLayout(controls)
-        box.addWidget(label("Применение настроек сбросит обучение. Строгие правила исключают ученика при первом нарушении.",12,GOLD))
+        box.addLayout(lower)
+        self.rule_info=label("",12,GOLD)
+        self.rule_info.setWordWrap(True)
+        box.addWidget(self.rule_info)
+        self.rules_changed()
         root.addWidget(self.panel)
         self.tabs=QTabWidget()
         root.addWidget(self.tabs,1)
@@ -211,6 +218,20 @@ class App(QWidget):
     def show_settings(self):
         self.panel.setVisible(self.panel.isHidden())
 
+    def rules_changed(self):
+        index=self.rules.currentIndex()
+        self.risk.setEnabled(index!=2)
+        if index==2 and not hasattr(self,"saved_risk"):
+            self.saved_risk=self.risk.value()
+            self.risk.setValue(100)
+        elif index!=2 and hasattr(self,"saved_risk"):
+            self.risk.setValue(self.saved_risk)
+            del self.saved_risk
+        self.rule_info.setText(("Сначала предупреждение, затем удаление.",
+            "При обнаружении ученик выбывает без предупреждения.",
+            "Телефон в секторе любого преподавателя – сразу удаление. Риск всегда 100%.")[index]
+            +" Применение настроек сбросит обучение.")
+
     def mode_changed(self):
         self.goal.setCurrentIndex(self.mode.currentIndex())
         self.goal.setEnabled(bool(self.mode.currentIndex()))
@@ -218,7 +239,8 @@ class App(QWidget):
 
     def new(self):
         c=Config(self.count.value(),180+60*self.limit.currentIndex(),self.risk.value(),
-                 self.goal.currentIndex(),self.seed.value(),bool(self.mode.currentIndex()),self.rules.currentIndex()==0,self.route.currentIndex())
+                 self.goal.currentIndex(),self.seed.value(),bool(self.mode.currentIndex()),self.rules.currentIndex()==0,self.route.currentIndex(),
+                 self.teachers.value(),self.rules.currentIndex()==2)
         self.panel.hide()
         self.room=Room(c)
         self.board.room=self.room
@@ -233,7 +255,7 @@ class App(QWidget):
         self.chart.update()
         self.legend.setWordWrap(True)
         self.legend.setText("Синий – сам    •    Оранжевый – готовый ответ" + ("    •    Мятный – подсказка" if c.hints else "") + ("    •    !  Предупреждение" if c.gentle else "") + "    •    ×  Выбыл")
-        self.note.setText(f"Активно     {self.mode.currentText()}   /   {c.size} уч.   /   {GOALS[c.goal]}   /   {c.limit} с   /   {ROUTES[c.route]}   /   риск в секторе {c.risk}%   /   {self.rules.currentText()} правила   /   seed {c.seed}")
+        self.note.setText(f"Активно     {self.mode.currentText()}   /   {c.size} уч.   /   {GOALS[c.goal]}   /   {c.limit} с   /   {ROUTES[c.route]}   /   преподавателей {c.teachers}   /   риск {c.risk}%   /   правила «{self.rules.currentText()}»   /   seed {c.seed}")
         self.restart()
         self.evaluate()
 
@@ -268,6 +290,8 @@ class App(QWidget):
         self.refresh()
 
     def refresh(self):
+        if self.timer.isActive():
+            self.room.begin_actions()
         self.board.sync(self.timer.isActive(),self.timer.interval())
         a,b,c=self.room.metrics()
         r=self.room
@@ -276,7 +300,9 @@ class App(QWidget):
             guide=f"Итог – {r.cfg.size-len(r.events)} из {r.cfg.size} остались в классе. Средний балл {a:.1f}. "
             guide+="Сравни стратегии во вкладке «Лаборатория RL»."
         elif not r.time:
-            guide="Нажми «Старт» и выбери парту. Жёлтый сектор показывает, куда смотрит учитель."
+            guide="Нажми «Старт» и выбери парту. Цветные секторы показывают поле зрения преподавателей."
+        elif r.cfg.instant:
+            guide="Телефон в поле зрения любого преподавателя – сразу удаление. Полоска над головой означает остановку."
         else:
             guide=("Первое нарушение – предупреждение, второе – выход из теста." if r.cfg.gentle else "Первое нарушение – выход из теста.")
             guide+=f" Риск для готового ответа в секторе – {min(100,r.cfg.risk+100*r.alert):.1f}%."
@@ -343,6 +369,7 @@ class App(QWidget):
         for w in self.inputs+[self.settings,self.apply,self.test,self.export,self.episodes,self.tabs.widget(0)]:
             w.setEnabled(True)
         self.goal.setEnabled(bool(self.mode.currentIndex()))
+        self.rules_changed()
         self.train.setText("Обучить ещё")
         self.policy.setCurrentIndex(0)
         self.restart()

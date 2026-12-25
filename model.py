@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 import random
 import math
-from patrol import visible
+from patrol import visible, sweep
 
 ACTIONS = ("Самостоятельно", "Готовый ответ", "Подсказка")
 POLICIES = ("Q-learning", "Самостоятельно", "Готовый ответ", "Подсказка", "Случайно")
@@ -21,9 +21,14 @@ class Config:
     hints: bool = False
     gentle: bool = True
     route: int = 0
+    teachers: int = 1
+    instant: bool = False
 
     def __post_init__(self):
-        if not (1 <= self.size <= 30 and self.limit > 0 and 0 <= self.risk <= 100
+        if self.instant:
+            object.__setattr__(self,"gentle",False)
+            object.__setattr__(self,"risk",100)
+        if not (self.teachers in (1,2,3) and 1 <= self.size <= 30 and self.limit > 0 and 0 <= self.risk <= 100
                 and self.route in range(3) and self.goal in (0, 1)):
             raise ValueError("Invalid experiment settings")
 
@@ -77,7 +82,7 @@ class Room:
         self.update_view(0)
 
     def update_view(self,t):
-        for s,seen in zip(self.students,visible(self.cfg.route,self.cfg.size,t)):
+        for s,seen in zip(self.students,visible(self.cfg.route,self.cfg.size,t,self.cfg.teachers,self.cfg.seed)):
             s.watched = seen
 
     def options(self):
@@ -102,13 +107,8 @@ class Room:
         rng = random.Random(self.cfg.seed*10**10 + i*10**7 + 3*self.episode + 2)
         s.delayed = sum(rng.random() < .25 + .75*s.skill*.85 for _ in range(QUESTIONS))
 
-    def step(self):
-        if self.done:
-            return
-        seen = visible(self.cfg.route,self.cfg.size,self.time+1)
-        caught = 0
-        resolved = []
-        # Every learner acts on the same snapshot. Alerts take effect next second.
+    def begin_actions(self):
+        """Expose current choices at the start of the animation interval."""
         for i, s in enumerate(self.students):
             if s.status != "Пишет":
                 continue
@@ -120,7 +120,23 @@ class Room:
                 s.action = self.choose(i, s)
                 s.counts[s.action] += 1
                 s.wait = (2, 3, 3)[s.action]
+
+    def step(self):
+        if self.done:
+            return
+        cfg = self.cfg
+        seen = (sweep(cfg.route,cfg.size,self.time,cfg.teachers,cfg.seed) if cfg.instant
+                else visible(cfg.route,cfg.size,self.time+1,cfg.teachers,cfg.seed))
+        caught = 0
+        resolved = []
+        # Every learner acts on the same snapshot. Alerts take effect next second.
+        self.begin_actions()
+        for i, s in enumerate(self.students):
+            if s.status != "Пишет":
+                continue
             s.wait -= 1
+            if cfg.instant and s.action == 1 and seen[i]:
+                s.wait = 0
             if s.wait:
                 continue
             a = s.action
@@ -154,7 +170,7 @@ class Room:
         self.time += 1
         self.update_view(self.time)
         cap, increment = (.02, .005) if self.cfg.gentle else (.18, .04)
-        self.alert = min(cap, .86*self.alert + increment*caught)
+        self.alert = 0. if cfg.instant else min(cap, .86*self.alert + increment*caught)
         for i, s, reward in resolved:
             if self.time+1 >= self.cfg.limit and s.status == "Пишет":
                 self.finish(i, s, "Время")
