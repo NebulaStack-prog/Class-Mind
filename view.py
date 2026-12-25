@@ -1,0 +1,270 @@
+"""Vector classroom and training curve. No external images or fonts."""
+import math
+from PySide6.QtCore import Qt, QRectF, QPointF, Signal
+from PySide6.QtGui import QPainter, QPen, QFont, QColor, QLinearGradient
+from PySide6.QtWidgets import QWidget
+
+MINT = "#61e1c0"
+GOLD = "#ffb56a"
+BLUE = "#8ab7ff"
+RED = "#ff808b"
+INK = "#e7f2fe"
+FAINT = "#93a8c4"
+CENTER = Qt.AlignmentFlag.AlignCenter
+
+
+def rect(p, x,y,w,h,fill,r=6,stroke=None):
+    p.setBrush(QColor(fill))
+    p.setPen(QPen(QColor(stroke),1.6) if stroke else Qt.PenStyle.NoPen)
+    p.drawRoundedRect(QRectF(x,y,w,h),r,r)
+
+
+def text(p, x,y,w,h,caption,color=INK,size=12,bold=False):
+    f = QFont("Segoe UI")
+    f.setBold(bold)
+    f.setPixelSize(size)
+    p.setFont(f)
+    p.setPen(QColor(color))
+    p.drawText(QRectF(x,y,w,h), CENTER, str(caption))
+
+
+from PySide6.QtGui import QPolygonF, QPixmap
+from PySide6.QtCore import QTimer
+from patrol import seats, pose, HALF, REACH
+import random
+import time
+
+EDGE="#241f25"
+def box(p,x,y,w,h,c):
+    p.fillRect(round(x),round(y),w,h,QColor(c))
+
+def panel(p,x,y,w,h,c,edge=EDGE):
+    box(p,x,y,w,h,edge)
+    box(p,x+1,y+1,w-2,h-2,c)
+
+def poly(p,pts,c):
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(c))
+    p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in pts]))
+
+def plant(p,x,y):
+    panel(p,x-5,y,11,8,"#9d5b44")
+    panel(p,x-6,y,13,3,"#ca8561")
+    for a,b,c in [(-6,-3,"#526144"),(5,-5,"#5a7043"),(0,-10,"#70844d"),(-4,-7,"#97a755"),(1,-4,"#60763c")]:
+        box(p,x+a-3,y+b,8,5,"#3d4732")
+        box(p,x+a-2,y+b-2,6,6,c)
+        box(p,x+a-1,y+b-2,3,2,"#b2b960")
+
+def scenery():
+    bg=QPixmap(400,300)
+    bg.fill(QColor("#302c32"))
+    rng=random.Random(44)
+    with QPainter(bg) as p:
+        panel(p,4,4,392,292,"#ccbaa6")
+        box(p,23,31,354,264,"#918273")
+        p.save()
+        p.setClipRect(QRectF(23,31,354,264))
+        for y in range(32,295,11):
+            for x in range(23-rng.randrange(50),377,52):
+                box(p,x,y,51,10,rng.choice(["#a99a88","#aa9986","#a69483","#ad9c89"]))
+                box(p,x+3,y+1,36,1,"#18ffefd3")
+        p.restore()
+        for x in [5,377]:
+            box(p,x,5,18,290,"#c9b9a7")
+            box(p,x+17 if x==5 else x,5,1,290,"#50443f")
+        box(p,23,5,354,25,"#dbcbb8")
+        box(p,23,6,354,2,"#eee0ca")
+        box(p,23,30,354,3,"#79695e")
+        box(p,23,33,354,3,"#27000000")
+        for y in range(42,268,58):
+            poly(p,[(23,y),(66,y+49),(66,y+90),(23,y+41)],"#37fff2c7")
+            poly(p,[(6,y-5),(21,y+6),(21,y+49),(6,y+38)],EDGE)
+            poly(p,[(8,y-1),(19,y+7),(19,y+45),(8,y+37)],"#b5d4e4")
+            for z in (0,20):
+                poly(p,[(8,y+z),(19,y+z+8),(19,y+z+10),(8,y+z+2)],"#eff4f4")
+        box(p,5,295,390,5,"#302c32")
+        panel(p,377,121,18,55,"#61493d")
+        panel(p,379,124,14,48,"#92664b")
+        box(p,381,148,3,3,"#f8cb79")
+        panel(p,132,7,136,26,"#916e4b")
+        panel(p,134,9,132,22,"#23443b")
+        box(p,133,31,134,2,"#b0895c")
+        box(p,239,30,6,1,"#eef1ce")
+        panel(p,61,23,16,12,"#393336")
+        panel(p,42,30,56,16,"#684635")
+        panel(p,41,28,58,14,"#a57450")
+        box(p,43,29,54,1,"#c3976f")
+        box(p,83,30,8,9,"#f2e0bd")
+        for y in [32,34,36]: box(p,84,y,5,1,"#ad9e8c")
+        panel(p,314,11,32,31,"#644735")
+        for y in [14,26]:
+            box(p,316,y,28,10,"#3e3130")
+            for x in range(317,342,4):
+                h=rng.randrange(5,10)
+                box(p,x,y+10-h,3,h,rng.choice(["#7c9580","#9e7055","#617287","#c0a472"]))
+        plant(p,364,34)
+        plant(p,30,34)
+        panel(p,281,12,13,13,"#fff1d2")
+        box(p,287,14,1,5,EDGE)
+        box(p,287,18,4,1,EDGE)
+    return bg
+
+def head(p,x,y,i,front=False):
+    base,shine=[("#422a28","#654034"),("#382b32","#50404a"),("#804e35","#aa7049"),("#25212a","#393442"),("#c78e52","#ebbb79"),("#51382c","#73503b"),("#663732","#915145")][i%7]
+    skin=("#edb584","#ba7857","#edc497","#d89668")[i%4]
+    for dx,dy,w,h,c in [(-5,-6,10,14,EDGE),(-7,-4,14,10,EDGE),(-6,-5,12,12,EDGE),(-5,-5,10,11,base),(-6,-3,12,8,base),(-4,-4,8,2,shine),(-5,-2,3,2,shine)]:
+        box(p,x+dx,y+dy,w,h,c)
+    if front:
+        box(p,x-4,y,9,6,skin)
+        for k in (-3,2): box(p,x+k,y+1,1,2,EDGE)
+        box(p,x-2,y-1,2,2,base)
+        box(p,x,y+4,2,1,"#985446")
+    elif i%3==1:
+        panel(p,x-3,y+2,7,7,base)
+        box(p,x-1,y+3,3,1,shine)
+    elif i%3==2:
+        for k in (-7,4): box(p,x+k,y+3,3,5,base)
+
+def pupil(p,x,y,i,s,t,selected):
+    p.save()
+    p.translate(x,y)
+    active=s.status=="Пишет"
+    color=RED if s.status=="Удалён" else (BLUE,GOLD,MINT)[s.action] if active and s.action>=0 else FAINT if active else MINT
+    box(p,-16,-6,35,20,"#420f121a")
+    if selected:
+        for a in (-1,1):
+            for b in (-1,1):
+                box(p,18*a-2,2+14*b,6,2,"#fff6d8")
+                box(p,18*a,2+14*b-(4 if b==1 else 0),2,6,"#fff6d8")
+    panel(p,-15,-7,30,16,"#704832")
+    panel(p,-16,-9,32,15,"#b88156")
+    box(p,-15,-8,30,1,"#d4a674")
+    box(p,-15,-7,30,2,color)
+    if s.status=="Удалён":
+        for z in range(-5,6):
+            for d in (-1,1):
+                box(p,z,d*z,4,4,EDGE)
+        for z in range(-5,6):
+            for d in (-1,1): box(p,z+1,d*z+1,2,2,RED)
+    else:
+        phase=t*(2.5+i%4*.45)+i*2.7
+        move=round(math.sin(phase)) if active else 0
+        box(p,-12,-4,8,7,"#fff2d6")
+        for k in (-3,-1,1): box(p,-11,k,5,1,"#ac9f85")
+        coat=["#4e5565","#dfd2be","#625359","#405268","#b1a597"][i%5]
+        panel(p,-8,3,16,11,coat)
+        box(p,-10,move,3,4,"#f4bd8c")
+        if active and s.action==1:
+            panel(p,6,-5+move,8,11,EDGE)
+            box(p,7,-4+move,6,8,GOLD)
+            box(p,8,-3+move,4,2,"#fff4c9")
+            box(p,10,4+move,3,3,"#f2bd8c")
+        elif active and s.action==2:
+            panel(p,5,-5,10,9,"#267562")
+            box(p,6,-4,8,6,MINT)
+            box(p,10,-4,1,6,"#23755e")
+        else:
+            box(p,-11,-4+move,2,5,"#384966")
+        head(p,move if s.action==1 else 0,move,i)
+        panel(p,-7,9,14,6,"#4c4547")
+        box(p,-6,10,12,1,"#776766")
+        box(p,-6,12,round(12*s.answered/100),2,color)
+        if s.warned:
+            panel(p,10,-15,7,11,EDGE)
+            box(p,13,-13,2,4,GOLD)
+            box(p,13,-8,2,2,GOLD)
+    p.restore()
+
+class Classroom(QWidget):
+    picked=Signal(int)
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(420,340)
+        self.bg=scenery()
+        self.room=None
+        self.index=0
+        self.targets=[]
+        self.clock=QTimer(self)
+        self.clock.timeout.connect(self.update)
+        self.start=0
+        self.running=False
+        self.setAccessibleName("Класс. Выберите парту или ученика в списке справа.")
+
+    def sync(self,running,interval):
+        self.start=time.monotonic()
+        self.interval=max(1,interval)
+        self.running=running
+        if running: self.clock.start(33)
+        else: self.clock.stop()
+        self.update()
+
+    def mousePressEvent(self,e):
+        for i,area in enumerate(self.targets):
+            if area.contains(e.position()):
+                self.picked.emit(i)
+                break
+
+    def paintEvent(self,e):
+        r=self.room
+        if not r:return
+        t=r.time+(min(1,(time.monotonic()-self.start)*1000/self.interval) if self.running else 0)
+        x,y,a=pose(r.cfg.route,t)
+        k=min(self.width()/400,self.height()/300)
+        ox,oy=(self.width()-400*k)/2,(self.height()-300*k)/2
+        with QPainter(self) as p:
+            p.translate(ox,oy)
+            p.scale(k,k)
+            p.drawPixmap(0,0,self.bg)
+            text(p,134,8,132,22,f"{r.time:03} / {r.cfg.limit} с    •    {r.cfg.size} уч.","#f9f1d8",9,True)
+            self.targets=[]
+            for i,(u,v) in enumerate(seats(r.cfg.size)):
+                pupil(p,u,v,i,r.students[i],t,i==self.index)
+                self.targets.append(QRectF(ox+(u-21)*k,oy+(v-15)*k,42*k,32*k))
+            p.save()
+            p.setClipRect(QRectF(23,33,354,261))
+            arc=[(x+REACH*math.cos(a+HALF*j/24),y+REACH*math.sin(a+HALF*j/24)) for j in range(-24,25)]
+            poly(p,[(x,y)]+arc,"#4cfff188")
+            p.setPen(QPen(QColor("#e9fff7ae"),1))
+            p.drawPolyline(QPolygonF([QPointF(u,v) for u,v in [(x,y)]+arc+[(x,y)]]))
+            p.restore()
+            p.translate(round(x),round(y))
+            box(p,-8,3,17,4,"#550e0e1b")
+            stride=round(2*math.sin(t*4))
+            for d in [-1,1]:box(p,3*d-2,-1+d*stride,4,6,EDGE)
+            panel(p,-7,-9,15,10,"#343746")
+            box(p,-2,-8,5,4,"#eee9df")
+            box(p,0,-6,2,5,"#ba5954")
+            head(p,0,-13,7,math.sin(a)>-.5)
+            if abs(math.cos(a))>.8:
+                d=1 if math.cos(a)>0 else -1
+                box(p,-4 if d==1 else 0,-14,5,7,"#422a28")
+                box(p,4*d,-12,1,2,EDGE)
+            for d in [-1,1]:box(p,d*7-1,-4+d*stride,3,4,"#edb584")
+
+
+class Chart(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.lines=[]
+        self.setMinimumHeight(132)
+        self.setAccessibleName("Средний балл и доля удалённых по эпизодам")
+
+    def paintEvent(self,e):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            w,h=self.width()-55,self.height()-40
+            rect(p,0,0,self.width(),self.height(),"#142338",12)
+            for v in (0,25,50,75,100):
+                y=13+h*(1-v/100)
+                text(p,2,y-9,33,18,v,FAINT,11)
+                p.setPen(QPen(QColor("#2b3c53"),1))
+                p.drawLine(QPointF(40,y),QPointF(40+w,y))
+            if len(self.lines)<2:
+                text(p,0,0,self.width(),self.height(),"Для графика нужно два эпизода" if self.lines else "Запустите обучение",INK,15)
+                return
+            for j,color in enumerate((MINT,RED,BLUE)[:len(self.lines[0])]):
+                p.setPen(QPen(QColor(color),2))
+                points=[QPointF(40+w*i/(len(self.lines)-1),13+h*(1-a[j]/100))
+                        for i,a in enumerate(self.lines)]
+                p.drawPolyline(points)
+            text(p,30,h+15,w,21,f"Эпизоды  1 – {len(self.lines)}",FAINT,12)
