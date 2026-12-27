@@ -30,7 +30,7 @@ def text(p, x, y, w, h, caption, color=INK, size=12, bold=False):
     p.drawText(QRectF(x, y, w, h), CENTER, str(caption))
 
 
-from PySide6.QtGui import QPolygonF, QPixmap
+from PySide6.QtGui import QPolygonF, QPixmap, QPainterPath
 from PySide6.QtCore import QTimer
 
 DESKS = [(94 + 106 * (j % 3), 94 + 77 * (j // 3)) for j in range(9)]
@@ -294,6 +294,9 @@ class Classroom(QWidget):
         with QPainter(self) as p:
             p.translate(ox, oy)
             p.scale(k, k)
+            clip = QPainterPath()
+            clip.addRoundedRect(QRectF(0, 0, 400, 300), 9, 9)
+            p.setClipPath(clip)
             p.drawPixmap(0, 0, self.bg)
             text(
                 p,
@@ -392,11 +395,11 @@ class Chart(QWidget):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             w, h = self.width() - 55, self.height() - 40
-            rect(p, 0, 0, self.width(), self.height(), "#142338", 12)
+            rect(p, 0, 0, self.width(), self.height(), "#171f2d", 12)
             for v in (0, 25, 50, 75, 100):
                 y = 13 + h * (1 - v / 100)
                 text(p, 2, y - 9, 33, 18, v, FAINT, 11)
-                p.setPen(QPen(QColor("#2b3c53"), 1))
+                p.setPen(QPen(QColor("#2b3749"), 1))
                 p.drawLine(QPointF(40, y), QPointF(40 + w, y))
             if len(self.lines) < 2:
                 text(
