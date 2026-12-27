@@ -174,7 +174,7 @@ class App(QWidget):
         line = QHBoxLayout()
         labbox.addLayout(line)
         self.episodes = spin(1, 5000, 300)
-        self.train = button("Обучить B, C и D", self.begin, True)
+        self.train = button("Обучить B–E", self.begin, True)
         self.variant = combo(VARIANTS)
         self.variant.setCurrentIndex(3)
         self.variant.setAccessibleName("Модель для новой серии")
@@ -196,7 +196,7 @@ class App(QWidget):
         line.addStretch()
         line.addWidget(self.progress)
         self.explain = label(
-            "A – фиксированные стратегии. B – Q-learning у учеников. C – у учителя. D – у обеих сторон. Модель и Seed применяются кнопкой «Новая серия» со сбросом обучения.",
+            "A – без RL. B – учатся ученики. C – учитель. D – обе стороны. E – ученики с RL, учитель всегда выбирает по прогнозу.",
             12,
             FAINT,
         )
@@ -215,6 +215,7 @@ class App(QWidget):
         self.table = self.grid(
             [
                 "Режим",
+                "Награда",
                 "Балл",
                 "Выбыло, %",
                 "Поимки, %",
@@ -223,13 +224,13 @@ class App(QWidget):
                 "«Сам», %",
                 "Телефон, %",
             ],
-            4,
+            len(MODES),
         )
-        self.table.setMinimumHeight(170)
+        self.table.setMinimumHeight(203)
         labbox.addWidget(self.table)
         self.table.cellClicked.connect(lambda row, col: self.mode.setCurrentIndex(row))
         info = label(
-            "Поимки – доля проверок с телефоном. «Случайно» – ожидаемая доля при случайном выборе на тех же шагах. Прогноз – точность ответов учителя. «Сам» – постоянный прогноз самостоятельной работы. Оба столбца учитывают только проверенных учеников. Телефон – доля всех ответов с телефоном.",
+            "Награда – средняя сумма наград учителя за тест. Поимки – доля проверок с телефоном. «Случайно» – ожидаемая доля при случайном выборе на тех же шагах. Прогноз – точность ответов учителя. «Сам» – постоянный прогноз самостоятельной работы. Оба столбца учитывают только проверенных учеников. Телефон – доля всех ответов с телефоном.",
             12,
             FAINT,
         )
@@ -285,7 +286,7 @@ class App(QWidget):
         self.reset_btn.setText("Применить и сбросить" if changed else "Новая серия")
 
     def new(self):
-        self.train.setText("Обучить B, C и D")
+        self.train.setText("Обучить B–E")
         self.rows = []
         self.study = Study(self.seed.value(), self.variant.currentIndex())
         self.pending()
@@ -302,7 +303,7 @@ class App(QWidget):
     def graph(self):
         m = self.mode.currentIndex()
         self.key.setText(
-            f"{'ABCD'[m]}  /  Среднее за 20 эпизодов    •    бирюзовый – балл    /    красный – выбыли, %    /    синий – поимки, %"
+            f"{'ABCDE'[m]}  /  Среднее за 20 эпизодов    •    бирюзовый – балл    /    красный – выбыли, %    /    синий – поимки, %"
         )
         self.chart.lines = (
             self.lines[m] if hasattr(self, "lines") and self.study.episodes else []
@@ -314,7 +315,7 @@ class App(QWidget):
                 f"Смены действий на ученика  {row[10]:.2f}     /     максимум проверок одного  {row[11]:.2f}     /     повтор за 3 шага  {row[12]:.1f}%     /     охват  {row[13]:.1f} из 18"
             )
             self.audit.setText(
-                f"{'ABCD'[m]}  /  Прогноз по всему классу {row[9]:.2f}%     •     всегда «сам» {100-row[8]:.2f}%     •     награда учителя {row[7]:+.2f}"
+                f"{'ABCDE'[m]}  /  Прогноз по всему классу {row[9]:.2f}%     •     всегда «сам» {100-row[8]:.2f}%     •     награда учителя {row[7]:+.2f}"
             )
         else:
             self.audit.clear()
@@ -493,7 +494,7 @@ class App(QWidget):
             "Проверка на 20 отдельных тестах   /   выбери строку, чтобы сменить режим"
         )
         for i, row in enumerate(self.rows):
-            for j, value in enumerate(("ABCD"[i], *row[:6], row[8])):
+            for j, value in enumerate(("ABCDE"[i], row[7], *row[:6], row[8])):
                 self.table.setItem(
                     i, j, QTableWidgetItem(value if not j else f"{value:.2f}")
                 )

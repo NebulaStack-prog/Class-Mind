@@ -10,6 +10,7 @@ MODES = (
     "B · Учатся ученики",
     "C · Учится учитель",
     "D · Учатся обе стороны",
+    "E · Учитель по прогнозу",
 )
 ACTIONS = ("Самостоятельно", "Телефон")
 EVAL = 100000
@@ -67,12 +68,15 @@ class Prediction:
 
 class Room:
     def __init__(self, mode=3, seed=28, memory=None, variant=3):
-        if mode not in range(4):
+        if mode not in range(len(MODES)):
             raise ValueError("Unknown mode")
         if variant not in range(4):
             raise ValueError("Unknown variant")
         self.variant = variant
         self.mode, self.seed = mode, seed
+        self.student_rl = mode in (1, 3, 4)
+        self.teacher_rl = mode in (2, 3)
+        self.use_forecasts = self.teacher_rl or mode == 4
         self.skills = [0.45, 0.60, 0.75] * 6 if variant & 1 else [0.25] * SIZE
         random.Random(seed).shuffle(self.skills)
         self.memory = memory if memory is not None else Memory()
@@ -141,16 +145,18 @@ class Room:
     def predict(self):
         state = self.last
         strategy = -1
-        if not self.mode & 2:
+        if not self.use_forecasts:
             i = self.observer.choice(self.active)
-        elif not self.variant & 2:
+        elif self.teacher_rl and not self.variant & 2:
             q = self.memory.teacher.get(state, [0.0] * SIZE)
             i = choose(q, self.active, self.observer, self.eps)
         else:
             state = self.teacher_state()
             q = self.memory.teacher.get(state, (0.0, 0.0, 0.0))
-            strategy = choose(q, (0, 1, 2), self.observer, self.eps)
-            pool = self.candidates()
+            strategy = (
+                choose(q, (0, 1, 2), self.observer, self.eps) if self.teacher_rl else 0
+            )
+            pool = self.candidates() if self.variant & 2 else self.active
             if strategy == 0:
                 values = {j: self.forecast(j) for j in pool}
             elif strategy == 1:
@@ -163,14 +169,14 @@ class Room:
         return Prediction(i, self.forecast(i), self.context(i), state, strategy)
 
     def forecast(self, i):
-        if not self.mode & 2:
+        if not self.use_forecasts:
             return 0.25
         context = self.context(i)
         hits, checks = self.memory.counts.get(context, (0, 0))
         return (hits + 1) / (checks + 2)
 
     def respond(self, i, state):
-        if not self.mode & 1:
+        if not self.student_rl:
             # Fixed stochastic baseline. Each pair has different synthetic profiles.
             return int(self.rng[i].random() < (0.10, 0.25, 0.40)[i % 3])
         q = self.memory.pupils[i].get(state, (0.0, 0.0))
@@ -238,7 +244,7 @@ class Room:
                     survivors.append(i)
             if not self.training:
                 s.log.append((self.time, outcome, s.score))
-            elif self.mode & 1:
+            elif self.student_rl:
                 table = self.memory.pupils[i]
                 future = (
                     max(table.get(self.observe(i), (0.0, 0.0)))
@@ -250,13 +256,14 @@ class Room:
                 )
         self.active = survivors
         self.done = not survivors
-        if self.training and self.mode & 2:
+        if self.training and self.use_forecasts:
             counts = self.memory.counts.setdefault(pred.context, [0, 0])
             if self.variant & 2:
                 counts[0] *= 0.98
                 counts[1] *= 0.98
             counts[0] += hit
             counts[1] += 1
+        if self.training and self.teacher_rl:
             table = self.memory.teacher
             if self.variant & 2:
                 future = (
@@ -306,7 +313,7 @@ class Study:
     def __init__(self, seed=28, variant=3):
         self.variant = variant
         self.seed = seed
-        self.rooms = [Room(mode, seed, variant=variant) for mode in range(4)]
+        self.rooms = [Room(mode, seed, variant=variant) for mode in range(len(MODES))]
         self.episodes = 0
         self.curves = [[] for _ in MODES]
 
@@ -321,7 +328,7 @@ class Study:
 
     def evaluate(self, runs=20):
         results = []
-        for mode in range(4):
+        for mode in range(len(MODES)):
             room = self.demo(mode)
             results.append(average([room.run(EVAL + i) for i in range(runs)]))
         return results

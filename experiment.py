@@ -1,4 +1,4 @@
-"""Run four matched synthetic experiments without Qt."""
+"""Run five matched synthetic experiments without Qt."""
 
 import argparse
 import csv
@@ -15,7 +15,7 @@ def results(seed, args):
     else:
         study = Study(seed, args.variant)
         study.train(args.episodes)
-        for mode, row in zip("ABCD", study.evaluate(args.runs)):
+        for mode, row in zip("ABCDE", study.evaluate(args.runs)):
             yield mode, row, args.variant
 
 

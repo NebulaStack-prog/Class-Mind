@@ -132,13 +132,48 @@ class Tests(unittest.TestCase):
         r.step()
         self.assertEqual(r.time, QUESTIONS)
 
-    def test_four_conditions(self):
+    def test_five_conditions(self):
         study = Study()
         study.train(2)
         for i, r in enumerate(study.rooms):
-            self.assertEqual(any(r.memory.pupils), bool(i & 1))
+            self.assertEqual(any(r.memory.pupils), i in (1, 3, 4))
             self.assertEqual(bool(r.memory.teacher), bool(i & 2))
-            self.assertEqual(bool(r.memory.counts), bool(i & 2))
+            self.assertEqual(bool(r.memory.counts), i in (2, 3, 4))
+
+    def test_fixed_rule(self):
+        for v in range(4):
+            r = Room(4, variant=v)
+            r.run(0, True)
+            self.assertTrue(any(r.memory.pupils))
+            self.assertTrue(r.memory.counts)
+            self.assertFalse(r.memory.teacher)
+            self.assertEqual(r.used, [r.time, 0, 0])
+
+    def test_same_constraints(self):
+        for m in [3, 4]:
+            r = Room(m)
+            r.memory.teacher[r.teacher_state()] = [1, 0, 0]
+            r.recent = [(0, 0)]
+            r.attention[1] = 3
+            for i, h in enumerate([99, 98, 97]):
+                r.memory.counts[r.context(i)] = [h, 100]
+            self.assertEqual(r.predict().target, 2)
+
+    def test_matched_teacher(self):
+        d, e = Room(3), Room(4)
+        for t in range(100):
+            d.memory.teacher[d.teacher_state()] = [1, 0, 0]
+            # Match tie-breaking by making the maximum unique.
+            for i in d.active:
+                for r in (d, e):
+                    r.memory.counts[r.context(i)] = [i, 18]
+            d.prediction, e.prediction = d.predict(), e.predict()
+            self.assertEqual(d.prediction, e.prediction)
+            d.step()
+            e.step()
+            self.assertEqual(d.metrics(), e.metrics())
+            if d.done:
+                break
 
     def test_frozen(self):
         study = Study()
@@ -158,7 +193,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(a.evaluate(2), b.evaluate(2))
 
     def test_accounting(self):
-        for mode in range(4):
+        for mode in range(5):
             r = Room(mode)
             r.run(10)
             self.assertEqual(sum(s.checks for s in r.students), r.time)
