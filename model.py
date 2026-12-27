@@ -1,10 +1,20 @@
-"""ClassMind 0.6. Independent tabular agents in a synthetic classroom."""
+"""ClassMind 0.7. Independent tabular agents in a synthetic classroom."""
 
 from dataclasses import dataclass, field
 import math
 import random
 
+VERSION = "0.7"
 SIZE, QUESTIONS = 18, 100
+STUDENT_ALPHA, STUDENT_GAMMA = 0.18, 1.0
+TEACHER_ALPHA, TEACHER_GAMMA = 0.12, 0.9
+MISS_COST = 0.05
+
+
+def teacher_reward(hits, attempts):
+    return hits - MISS_COST * (attempts - hits)
+
+
 MODES = (
     "A · Оба по правилам",
     "B · Учатся ученики",
@@ -212,7 +222,7 @@ class Room:
         self.brier += (pred.probability - hit) ** 2
         self.attempts += phones
         # The simulator computes this scalar after the step. No identities of misses.
-        reward = hit - 0.05 * (phones - hit)
+        reward = teacher_reward(hit, phones)
         self.reward += reward
         if not self.training:
             self.history.append((pred, hit, reward))
@@ -252,7 +262,14 @@ class Room:
                     else 0.0
                 )
                 update(
-                    table, states[i], s.action, s.score - before, future, 2, 0.18, 1.0
+                    table,
+                    states[i],
+                    s.action,
+                    s.score - before,
+                    future,
+                    2,
+                    STUDENT_ALPHA,
+                    STUDENT_GAMMA,
                 )
         self.active = survivors
         self.done = not survivors
@@ -271,11 +288,29 @@ class Room:
                     if survivors
                     else 0.0
                 )
-                update(table, pred.state, pred.strategy, reward, future, 3, 0.12, 0.9)
+                update(
+                    table,
+                    pred.state,
+                    pred.strategy,
+                    reward,
+                    future,
+                    3,
+                    TEACHER_ALPHA,
+                    TEACHER_GAMMA,
+                )
             else:
                 next_q = table.get(self.last, [0.0] * SIZE)
                 future = max((next_q[i] for i in survivors), default=0.0)
-                update(table, pred.state, target, reward, future, SIZE, 0.12, 0.9)
+                update(
+                    table,
+                    pred.state,
+                    target,
+                    reward,
+                    future,
+                    SIZE,
+                    TEACHER_ALPHA,
+                    TEACHER_GAMMA,
+                )
         self.prediction = None if self.done else self.predict()
 
     def metrics(self):

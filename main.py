@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
 )
 
-from model import VARIANTS, STRATEGIES, Study, MODES, ACTIONS, SIZE, average
+from model import VERSION, VARIANTS, STRATEGIES, Study, MODES, ACTIONS, SIZE, average
 from view import Classroom, Chart, MINT, FAINT, INK, GOLD
 
 STYLE = """
@@ -95,7 +95,9 @@ class App(QWidget):
         root.setSpacing(12)
         top = QHBoxLayout()
         top.addWidget(label("ClassMind", 26, MINT, True))
-        top.addWidget(label("   /   NESTIMS   RESEARCH     0.6", 12, FAINT, True))
+        top.addWidget(
+            label(f"   /   NESTIMS   RESEARCH     {VERSION}", 12, FAINT, True)
+        )
         top.addStretch()
         self.status = label("", 13, MINT, True)
         top.addWidget(self.status)
@@ -303,7 +305,7 @@ class App(QWidget):
     def graph(self):
         m = self.mode.currentIndex()
         self.key.setText(
-            f"{'ABCDE'[m]}  /  Среднее за 20 эпизодов    •    бирюзовый – балл    /    красный – выбыли, %    /    синий – поимки, %"
+            f"{'ABCDE'[m]}  /  Среднее за последние ≤20 эпизодов    •    бирюзовый – балл    /    красный – выбыли, %    /    синий – поимки, %"
         )
         self.chart.lines = (
             self.lines[m] if hasattr(self, "lines") and self.study.episodes else []
@@ -491,7 +493,7 @@ class App(QWidget):
         self.graph()
         self.progress.setText(f"Эпизодов  {self.study.episodes}")
         self.caption.setText(
-            "Проверка на 20 отдельных тестах   /   выбери строку, чтобы сменить режим"
+            f"20 тестов  /  Seed {self.study.seed}  /  Награда D − E  {self.rows[3][7]-self.rows[4][7]:+.2f}    •    один Seed, без вывода о значимости"
         )
         for i, row in enumerate(self.rows):
             for j, value in enumerate(("ABCDE"[i], row[7], *row[:6], row[8])):
