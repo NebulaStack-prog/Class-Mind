@@ -346,6 +346,72 @@ function busy(on) {
     el(id).disabled = on;
   el("stop").hidden = el("progress").hidden = !on;
 }
+async function runServer(params, signal, receive) {
+  const response = await fetch("/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: signal,
+    body: JSON.stringify(params),
+  });
+  if (!response.ok)
+    throw Error(
+      response.status === 409
+        ? "Предыдущий расчёт ещё завершается. Повторите через несколько секунд."
+        : "Проверьте параметры опыта.",
+    );
+  const reader = response.body.getReader(),
+    decoder = new TextDecoder();
+  let pending = "";
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+    pending += decoder.decode(part.value, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop();
+    for (const line of lines) {
+      const event = JSON.parse(line);
+
+      if (event.done) return;
+      receive(event);
+    }
+  }
+  throw Error("Расчёт прерван. Проверьте окно Python.");
+}
+
+async function runBrowser(params, signal, receive) {
+  const blob = new Blob([input.worker], { type: "text/javascript" });
+  const url = URL.createObjectURL(blob);
+  let worker;
+  try {
+    worker = new Worker(url);
+    await new Promise((resolve, reject) => {
+      const fail = (details) => {
+        console.error(details);
+        reject(
+          Error(
+            "Не удалось запустить модель в браузере. Проверьте доступ к jsDelivr или запустите Research.cmd.",
+          ),
+        );
+      };
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      worker.onerror = fail;
+      worker.onmessage = ({ data }) => {
+        if (data.error) return fail(data.error);
+        if (data.done) return resolve();
+        try {
+          receive(data);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      worker.postMessage({ params, modules: input.modules });
+    });
+  } finally {
+    worker?.terminate();
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function run(e) {
   e.preventDefault();
   const [seed, count, train, test, cost] = formIds.map((id) => +el(id).value);
@@ -353,69 +419,45 @@ async function run(e) {
   controller = new AbortController();
   busy(true);
   el("progress").value = 0;
-  put("status", "Запуск модели…");
+  put("status", input.live ? "Запуск модели…" : "Загрузка Python в браузере…");
   try {
-    const response = await fetch("/run", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({ seed, count, train, test, cost }),
-    });
-    if (!response.ok)
-      throw Error(
-        response.status === 409
-          ? "Предыдущий расчёт ещё завершается. Повторите через несколько секунд."
-          : "Проверьте параметры опыта.",
-      );
-    const reader = response.body.getReader(),
-      decoder = new TextDecoder();
-    let pending = "",
-      done = false;
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
-      pending += decoder.decode(part.value, { stream: true });
-      const lines = pending.split("\n");
-      pending = lines.pop();
-      for (const line of lines) {
-        const event = JSON.parse(line);
-        if (event.done) done = true;
-        else if (event.row) {
-          s.rows.push(event.row);
-          if (s.rows.length === 1) {
-            addBatch({
-              name:
-                "Опыт " +
-                (batches.filter((b) => b.list[0].source === "live").length + 1) +
-                " · seed " +
-                seed,
-              list: [s],
-            });
-            el("dataset").value = batches.length - 1;
-            selectBatch();
-          } else {
-            el("series").max = s.rows.length;
-            el("series").value = s.rows.length;
-            render();
-          }
-        } else {
-          el("progress").value = (s.rows.length + event.step / (train + 1)) / count;
-          put(
-            "status",
-            "Пара " +
-              (s.rows.length + 1) +
-              " из " +
-              count +
+    const execute = input.live ? runServer : runBrowser;
+    await execute({ seed, count, train, test, cost }, controller.signal, (event) => {
+      if (event.row) {
+        s.rows.push(event.row);
+        if (s.rows.length === 1) {
+          addBatch({
+            name:
+              "Опыт " +
+              (batches.filter((b) => b.list[0].source === "live").length + 1) +
               " · seed " +
-              event.seed +
-              " · " +
-              (event.step === train ? "тестирование" : "обучение " + event.step + " / " + train) +
-              (s.rows.length === 0 ? ". До завершения первой пары ниже виден прошлый набор." : ""),
-          );
+              seed,
+            list: [s],
+          });
+          el("dataset").value = batches.length - 1;
+          selectBatch();
+        } else {
+          el("series").max = s.rows.length;
+          el("series").value = s.rows.length;
+          render();
         }
+      } else {
+        el("progress").value = (s.rows.length + event.step / (train + 1)) / count;
+        put(
+          "status",
+          "Пара " +
+            (s.rows.length + 1) +
+            " из " +
+            count +
+            " · seed " +
+            event.seed +
+            " · " +
+            (event.step === train ? "тестирование" : "обучение " + event.step + " / " + train) +
+            (s.rows.length === 0 ? ". До завершения первой пары ниже виден прошлый набор." : ""),
+        );
       }
-    }
-    if (!done || s.rows.length !== count) throw Error("Расчёт прерван. Проверьте окно Python.");
+    });
+    if (s.rows.length !== count) throw Error("Расчёт прерван до последней пары.");
     put("status", "Готово. Пар в новом опыте — " + count + ". Сохраните CSV до закрытия страницы.");
   } catch (error) {
     put(
@@ -475,7 +517,7 @@ el("new").onclick = () => {
   if (!el("runbox").hidden) el("runbox").scrollIntoView({ block: "start" });
 };
 el("offline").hidden = input.live;
-el("runform").hidden = !input.live;
+
 el("runform").onsubmit = run;
 el("stop").onclick = () => controller?.abort();
 for (const [id, values] of Object.entries(presets))

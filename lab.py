@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import os
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,12 @@ def page(paths=SOURCES, live=False):
         "live": live,
         "rng": Random(1701).getstate()[1][:-1],
     }
+    if not live:
+        data["worker"] = (ROOT / "web/python-worker.js").read_text(encoding="utf-8")
+        data["modules"] = {
+            name: (ROOT / name).read_text(encoding="utf-8")
+            for name in ("model.py", "research.py")
+        }
     template = (ROOT / "web/lab.html").read_text(encoding="utf-8")
     script = (ROOT / "web/lab.js").read_text(encoding="utf-8")
     board = base64.b64encode((ROOT / "web/class.png").read_bytes()).decode()
@@ -60,10 +67,10 @@ class Lab(BaseHTTPRequestHandler):
         self.wfile.write((json.dumps(event) + "\n").encode())
 
     def do_POST(self):
-        # Only the page opened on this loopback origin can initiate computation.
+        # Accept the local page or this specific private Codespaces forwarded port.
         if (
             self.path != "/run"
-            or self.headers.get("Origin") != self.server.url
+            or self.headers.get("Origin") not in self.server.origins
             or self.headers.get("Content-Type") != "application/json"
         ):
             return self.send_error(403)
@@ -99,10 +106,17 @@ class Lab(BaseHTTPRequestHandler):
             self.server.busy.release()
 
 
-def server(paths=SOURCES):
+def server(paths=SOURCES, port=0):
     html = page(paths, live=True).encode()
-    http = ThreadingHTTPServer(("127.0.0.1", 0), Lab)
+    http = ThreadingHTTPServer(("127.0.0.1", port), Lab)
     http.url = f"http://127.0.0.1:{http.server_port}"
+    http.origins = {http.url, f"http://localhost:{http.server_port}"}
+    name = os.environ.get("CODESPACE_NAME")
+    domain = os.environ.get(
+        "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev"
+    )
+    if name and os.environ.get("CODESPACES") == "true":
+        http.origins.add(f"https://{name}-{http.server_port}.{domain}")
     http.html = html
     http.busy = threading.Lock()
     return http
@@ -115,13 +129,18 @@ def main():
     )
     parser.add_argument("--csv", type=Path, nargs="+", default=SOURCES)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument(
+        "--port", type=int, default=0, help="Local port (0 selects a free port)"
+    )
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("--port must be in 0..65535")
     if args.html:
         if args.html.suffix.lower() != ".html":
             parser.error("Use an .html filename")
         args.html.write_text(page(args.csv), encoding="utf-8")
         return
-    with server(args.csv) as http:
+    with server(args.csv, args.port) as http:
         print(f"ClassMind  {http.url}   Ctrl+C to stop", flush=True)
         if not args.no_browser:
             webbrowser.open(http.url)

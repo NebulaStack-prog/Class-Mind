@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -76,6 +77,32 @@ class BrowserLabTests(unittest.TestCase):
         self.assertIn('"live": false', html)
         self.assertIn("data:image/png;base64,iVBOR", html)
         self.assertNotIn("CLASSMIND_DATA", html)
+
+    def test_github_build(self):
+        from analysis import ROOT
+
+        html = (ROOT / "docs/index.html").read_text(encoding="utf-8")
+        self.assertEqual(
+            html, page(), "Rebuild with python lab.py --html docs/index.html"
+        )
+        self.assertIn("loadPyodide", html)
+        self.assertIn("model.py", html)
+        self.assertNotIn("loadPyodide", page(live=True))
+
+    @patch.dict(
+        "os.environ",
+        {
+            "CODESPACES": "true",
+            "CODESPACE_NAME": "test-project",
+            "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev",
+        },
+    )
+    def test_forwarded_port(self):
+        with server() as http:
+            origin = f"https://test-project-{http.server_port}.app.github.dev"
+            self.assertIn(origin, http.origins)
+            self.assertNotIn("https://other-8765.app.github.dev", http.origins)
+            self.assertEqual(http.server_address[0], "127.0.0.1")
 
     def test_limit_live_work(self):
         args = {"seed": 0, "count": 1, "train": 0, "test": 1, "cost": 0.05}

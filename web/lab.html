@@ -485,10 +485,9 @@
     <section class="sheet" id="runbox" hidden>
       <h2>Обучить модель с нуля</h2>
       <p id="offline" class="muted" hidden>
-        В этом файле можно пересчитать статистику готовых серий. Чтобы обучить агентов заново, откройте
-        Research.cmd из папки проекта или выполните
-        <code>python lab.py</code>
-        . Потребуется Python 3.12.
+        При запуске опыта браузер загрузит Python (Pyodide, около 12 МБ) с jsDelivr.
+        Вычисления идут на вашем устройстве. Для просмотра готовых серий интернет не нужен.
+        Для долгих опытов быстрее запустить Research.cmd или <code>python lab.py</code>.
       </p>
       <form id="runform">
         <div class="tools">
@@ -518,7 +517,7 @@
         <div class="flex">
           <button type="button" id="fast">Быстрый опыт</button>
           <button type="button" id="full">Повторить 30 пар</button>
-          <small>Параметры изменяют обучение. Большой расчёт займёт несколько минут.</small>
+          <small>Параметры изменяют обучение. Для демонстрации начните с трёх пар.</small>
         </div>
         <progress id="progress" value="0" max="1" hidden></progress>
         <p id="status" role="status"></p>

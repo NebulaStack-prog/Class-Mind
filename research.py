@@ -2,7 +2,6 @@
 
 import argparse
 import csv
-from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from pathlib import Path
 from random import Random
@@ -118,6 +117,9 @@ def save(path, records, runs, cost):
 
 
 def main():
+    # Multiprocessing is only used by the desktop CLI, never by Pyodide.
+    from concurrent.futures import ProcessPoolExecutor
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 9))
     parser.add_argument("--seed", type=int, default=SEEDS.start)
