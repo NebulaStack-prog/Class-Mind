@@ -8,6 +8,12 @@
 
 ## Запуск
 
+**[Скачать лабораторию одним файлом](https://github.com/NebulaStack-prog/Class-Mind/raw/refs/heads/main/docs/index.html)** · [Скачать весь проект](https://github.com/NebulaStack-prog/Class-Mind/archive/refs/heads/main.zip)
+
+Для демонстрации откройте скачанный `index.html` в браузере. В архиве проекта файл находится в папке `docs`.
+
+**Материалы защиты** — [отчёт](Defense/ClassMind.pdf), [презентация с заметками](Defense/ClassMind-Defense.pptx), [слайды PDF](Defense/Slides.pdf) и [выступление на пять минут](Defense/Speech.pdf).
+
 Рекомендуемая версия — Python 3.12. Для лаборатории в браузере достаточно стандартной библиотеки. В Windows распакуйте архив и откройте **Research.cmd**. В терминале из папки проекта выполните `python lab.py`. В Linux и macOS команда Python может называться `python3`.
 
 | Что хочется показать | Как это сделать |
