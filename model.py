@@ -1,18 +1,18 @@
-"""ClassMind 0.7. Independent tabular agents in a synthetic classroom."""
+"""ClassMind 0.8. Independent tabular agents in a synthetic classroom."""
 
-from dataclasses import dataclass, field
 import math
 import random
+from dataclasses import dataclass, field
 
-VERSION = "0.7"
+VERSION = "0.8"
 SIZE, QUESTIONS = 18, 100
 STUDENT_ALPHA, STUDENT_GAMMA = 0.18, 1.0
 TEACHER_ALPHA, TEACHER_GAMMA = 0.12, 0.9
 MISS_COST = 0.05
 
 
-def teacher_reward(hits, attempts):
-    return hits - MISS_COST * (attempts - hits)
+def teacher_reward(hits, attempts, miss_cost=MISS_COST):
+    return hits - miss_cost * (attempts - hits)
 
 
 MODES = (
@@ -77,11 +77,14 @@ class Prediction:
 
 
 class Room:
-    def __init__(self, mode=3, seed=28, memory=None, variant=3):
+    def __init__(self, mode=3, seed=28, memory=None, variant=3, *, miss_cost=MISS_COST):
         if mode not in range(len(MODES)):
             raise ValueError("Unknown mode")
         if variant not in range(4):
             raise ValueError("Unknown variant")
+        if not math.isfinite(miss_cost) or miss_cost < 0:
+            raise ValueError("Invalid miss cost")
+        self.miss_cost = miss_cost
         self.variant = variant
         self.mode, self.seed = mode, seed
         self.student_rl = mode in (1, 3, 4)
@@ -222,7 +225,7 @@ class Room:
         self.brier += (pred.probability - hit) ** 2
         self.attempts += phones
         # The simulator computes this scalar after the step. No identities of misses.
-        reward = teacher_reward(hit, phones)
+        reward = teacher_reward(hit, phones, self.miss_cost)
         self.reward += reward
         if not self.training:
             self.history.append((pred, hit, reward))

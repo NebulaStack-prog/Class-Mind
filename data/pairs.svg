@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="257" viewBox="0 0 900 257"><title>Разность наград D − E по парам серий</title><rect width="900" height="257" fill="#ffffff"/><g font-family="Arial,sans-serif" font-size="17" fill="#435972">
+<path d="M47 211 H888" stroke="#d7e2e8"/><text x="34" y="217" text-anchor="end">-5</text>
+<path d="M47 151 H888" stroke="#698394"/><text x="34" y="157" text-anchor="end">0</text>
+<path d="M47 91 H888" stroke="#d7e2e8"/><text x="34" y="97" text-anchor="end">5</text>
+<path d="M47 31 H888" stroke="#d7e2e8"/><text x="34" y="37" text-anchor="end">10</text>
+<rect x="50" y="124.84" width="21" height="26.160" rx="2" fill="#00836d"><title>2000   +2.180</title></rect>
+<text x="61" y="241" text-anchor="middle">2000</text>
+<rect x="78" y="101.23" width="21" height="49.770" rx="2" fill="#00836d"><title>2001   +4.148</title></rect>
+<rect x="106" y="151" width="21" height="11.820" rx="2" fill="#c05461"><title>2002   -0.985</title></rect>
+<rect x="134" y="108.37" width="21" height="42.630" rx="2" fill="#00836d"><title>2003   +3.552</title></rect>
+<text x="145" y="241" text-anchor="middle">2003</text>
+<rect x="162" y="103.36" width="21" height="47.640" rx="2" fill="#00836d"><title>2004   +3.970</title></rect>
+<rect x="190" y="151" width="21" height="14.220" rx="2" fill="#c05461"><title>2005   -1.185</title></rect>
+<rect x="218" y="58.6" width="21" height="92.400" rx="2" fill="#00836d"><title>2006   +7.700</title></rect>
+<text x="229" y="241" text-anchor="middle">2006</text>
+<rect x="246" y="151" width="21" height="19.950" rx="2" fill="#c05461"><title>2007   -1.662</title></rect>
+<rect x="274" y="128.11" width="21" height="22.890" rx="2" fill="#00836d"><title>2008   +1.907</title></rect>
+<rect x="302" y="151" width="21" height="2.520" rx="2" fill="#c05461"><title>2009   -0.210</title></rect>
+<text x="313" y="241" text-anchor="middle">2009</text>
+<rect x="330" y="105.79" width="21" height="45.210" rx="2" fill="#00836d"><title>2010   +3.767</title></rect>
+<rect x="358" y="115.39" width="21" height="35.610" rx="2" fill="#00836d"><title>2011   +2.967</title></rect>
+<rect x="386" y="90.13" width="21" height="60.870" rx="2" fill="#00836d"><title>2012   +5.072</title></rect>
+<text x="397" y="241" text-anchor="middle">2012</text>
+<rect x="414" y="82.57" width="21" height="68.430" rx="2" fill="#00836d"><title>2013   +5.702</title></rect>
+<rect x="442" y="71.56" width="21" height="79.440" rx="2" fill="#00836d"><title>2014   +6.620</title></rect>
+<rect x="470" y="95.86" width="21" height="55.140" rx="2" fill="#00836d"><title>2015   +4.595</title></rect>
+<text x="481" y="241" text-anchor="middle">2015</text>
+<rect x="498" y="42.13" width="21" height="108.870" rx="2" fill="#00836d"><title>2016   +9.072</title></rect>
+<rect x="526" y="137.41" width="21" height="13.590" rx="2" fill="#00836d"><title>2017   +1.132</title></rect>
+<rect x="554" y="114.64" width="21" height="36.360" rx="2" fill="#00836d"><title>2018   +3.030</title></rect>
+<text x="565" y="241" text-anchor="middle">2018</text>
+<rect x="582" y="151" width="21" height="15.210" rx="2" fill="#c05461"><title>2019   -1.267</title></rect>
+<rect x="610" y="37.87" width="21" height="113.130" rx="2" fill="#00836d"><title>2020   +9.427</title></rect>
+<rect x="638" y="27.37" width="21" height="123.630" rx="2" fill="#00836d"><title>2021   +10.302</title></rect>
+<text x="649" y="241" text-anchor="middle">2021</text>
+<rect x="666" y="147.97" width="21" height="3.030" rx="2" fill="#00836d"><title>2022   +0.252</title></rect>
+<rect x="694" y="133.09" width="21" height="17.910" rx="2" fill="#00836d"><title>2023   +1.492</title></rect>
+<rect x="722" y="151" width="21" height="50.940" rx="2" fill="#c05461"><title>2024   -4.245</title></rect>
+<text x="733" y="241" text-anchor="middle">2024</text>
+<rect x="750" y="112.84" width="21" height="38.160" rx="2" fill="#00836d"><title>2025   +3.180</title></rect>
+<rect x="778" y="75.55" width="21" height="75.450" rx="2" fill="#00836d"><title>2026   +6.287</title></rect>
+<rect x="806" y="86.68" width="21" height="64.320" rx="2" fill="#00836d"><title>2027   +5.360</title></rect>
+<text x="817" y="241" text-anchor="middle">2027</text>
+<rect x="834" y="41.86" width="21" height="109.140" rx="2" fill="#00836d"><title>2028   +9.095</title></rect>
+<rect x="862" y="64.09" width="21" height="86.910" rx="2" fill="#00836d"><title>2029   +7.242</title></rect>
+</g></svg>

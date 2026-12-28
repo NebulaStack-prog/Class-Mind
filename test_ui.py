@@ -10,7 +10,7 @@ class DesktopTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from main import QApplication, App
+        from main import App, QApplication
 
         cls.app = QApplication.instance() or QApplication([])
         cls.w = App()
@@ -55,3 +55,18 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(w.student.currentIndex(), 5)
         self.assertEqual(w.history.rowCount(), 1)
         self.assertEqual(w.tabs.currentIndex(), 0)
+
+    def test_browser_lab_is_independent(self):
+        from unittest.mock import patch
+        from urllib.request import urlopen
+
+        with patch("main.webbrowser.open", return_value=True) as launch:
+            original = self.w.study
+            self.w.research_btn.click()
+            url = self.w.lab_server.url
+            launch.assert_called_once_with(url)
+            with urlopen(url, timeout=5) as response:
+                self.assertIn(b'"live": true', response.read())
+            self.w.research_btn.click()
+            self.assertEqual(self.w.lab_server.url, url)
+            self.assertIs(self.w.study, original)

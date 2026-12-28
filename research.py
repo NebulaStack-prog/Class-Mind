@@ -1,15 +1,20 @@
-"""Fixed protocol for ClassMind 0.7. No Qt or third-party dependencies."""
+"""Paired ClassMind experiments. The default protocol reproduces research.csv."""
 
 import argparse
 import csv
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+from pathlib import Path
 from random import Random
 from statistics import mean
-from model import EVAL, TEACHER_GAMMA, Room, average
+
+from model import EVAL, MISS_COST, TEACHER_GAMMA, Room, average
 
 SEEDS = range(1000, 1030)
 TRAIN, TEST = 300, 20
-FIELDS = "reward discounted hits missed phone_pct removed_pct score".split()
+FIELDS = ["reward", "discounted", "hits", "missed", "phone_pct", "removed_pct", "score"]
+POLICIES = ("D", "E", "fixed_on_D")
+HEADER = ["seed", "train", "test", "policy", *FIELDS]
 
 
 def evaluate(room, runs=TEST):
@@ -33,20 +38,45 @@ def evaluate(room, runs=TEST):
     return average(trials)
 
 
-def paired(seed, train=TRAIN, runs=TEST):
-    d, e = Room(3, seed), Room(4, seed)
-    for i in range(train):
-        d.run(i, True)
-        e.run(i, True)
-    # Share the frozen pupils AND forecast counts. Only the selection policy changes.
-    fixed_on_d = Room(4, seed, memory=d.memory)
-    return {
-        name: dict(zip(FIELDS, evaluate(room, runs)))
-        for name, room in [("D", d), ("E", e), ("fixed_on_D", fixed_on_d)]
-    }
+def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None):
+    """Keep training D and E. Use separate rooms for all read-only tests."""
+    steps = tuple(steps)
+    if (
+        not steps
+        or steps != tuple(sorted(set(steps)))
+        or steps[0] < 0
+        or steps[-1] > 90000
+        or not 1 <= runs <= 90000
+    ):
+        raise ValueError(
+            "Expected increasing checkpoints in 0..90000 and 1..90000 tests"
+        )
+    d, e = (Room(mode, seed, miss_cost=cost) for mode in (3, 4))
+    done = 0
+    results = {}
+    for step in steps:
+        for i in range(done, step):
+            d.run(i, True)
+            e.run(i, True)
+            if progress and ((i + 1) % 10 == 0 or i + 1 == step):
+                progress(i + 1)
+        done = step
+        results[step] = {}
+        for name, mode, memory in zip(
+            POLICIES, (3, 4, 4), (d.memory, e.memory, d.memory)
+        ):
+            room = Room(mode, seed, memory, miss_cost=cost)
+            results[step][name] = dict(zip(FIELDS, evaluate(room, runs)))
+    return results
+
+
+def paired(seed, train=TRAIN, runs=TEST, cost=MISS_COST, progress=None):
+    return checkpoints(seed, (train,), runs, cost, progress)[train]
 
 
 def interval(values):
+    if not values:
+        raise ValueError("Empty sample")
     rng = Random(1701)
     samples = sorted(
         sum(rng.choices(values, k=len(values))) / len(values) for _ in range(10000)
@@ -54,31 +84,78 @@ def interval(values):
     return samples[249], samples[9749]
 
 
+def contrast(pairs, base="E", field="reward", target="D"):
+    delta = [p[target][field] - p[base][field] for p in pairs]
+    return (
+        mean(delta),
+        interval(delta) if len(delta) > 1 else None,
+        sum(x > 1e-10 for x in delta),
+    )
+
+
 def report(pairs):
-    for name in ("D", "E", "fixed_on_D"):
+    for name in POLICIES:
         print(name, {k: round(mean(p[name][k] for p in pairs), 4) for k in FIELDS})
-    for base in ("E", "fixed_on_D"):
-        delta = [p["D"]["reward"] - p[base]["reward"] for p in pairs]
-        low, high = interval(delta)
+    for base in POLICIES[1:]:
+        diff, bounds, wins = contrast(pairs, base)
+        ci = "n/a" if bounds is None else f"[{bounds[0]:.4f}, {bounds[1]:.4f}]"
         print(
-            f"D - {base}: {mean(delta):+.4f}, 95% paired bootstrap [{low:.4f}, {high:.4f}], wins {sum(x>0 for x in delta)}/{len(delta)}"
+            f"D - {base}: {diff:+.4f}, 95% paired bootstrap {ci}, wins {wins}/{len(pairs)}"
         )
+
+
+def save(path, records, runs, cost):
+    # Keep the original file format byte-for-byte for the historical protocol.
+    extra = [] if cost == MISS_COST else ["miss_cost"]
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f, delimiter=";")
+        writer.writerow(HEADER + extra)
+        for seed, series in records:
+            for train, pair in series.items():
+                for name in POLICIES:
+                    row = [seed, train, runs, name, *(pair[name][k] for k in FIELDS)]
+                    writer.writerow(row + ([cost] if extra else []))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=2, choices=range(1, 9))
-    parser.add_argument("--out", default="replication.csv")
+    parser.add_argument("--seed", type=int, default=SEEDS.start)
+    parser.add_argument("--seeds", type=int, default=len(SEEDS))
+    parser.add_argument(
+        "--episodes",
+        type=int,
+        default=[TRAIN],
+        nargs="+",
+        help="Increasing checkpoints, e.g. 0 25 100 300",
+    )
+    parser.add_argument("--runs", type=int, default=TEST)
+    parser.add_argument("--cost", type=float, default=MISS_COST)
+    parser.add_argument("--out", type=Path, default=Path("replication.csv"))
     args = parser.parse_args()
+    if not (
+        1 <= args.seeds <= 1000
+        and 1 <= args.runs <= 90000
+        and 0 <= args.cost <= 1
+        and 0 <= args.seed <= 10**9
+        and args.episodes == sorted(set(args.episodes))
+        and 0 <= args.episodes[0] <= args.episodes[-1] <= 90000
+    ):
+        parser.error(
+            "Use 1..1000 seeds, seed 0..1e9, cost 0..1, increasing checkpoints "
+            "in 0..90000 and 1..90000 tests"
+        )
+    seeds = range(args.seed, args.seed + args.seeds)
+    run = partial(checkpoints, steps=args.episodes, runs=args.runs, cost=args.cost)
+    records = []
     with ProcessPoolExecutor(args.workers) as pool:
-        pairs = list(pool.map(paired, SEEDS))
-    with open(args.out, "w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f, delimiter=";")
-        writer.writerow(["seed", "train", "test", "policy", *FIELDS])
-        for seed, pair in zip(SEEDS, pairs):
-            for name, data in pair.items():
-                writer.writerow([seed, TRAIN, TEST, name, *data.values()])
-    report(pairs)
+        for seed, series in zip(seeds, pool.map(run, seeds)):
+            records.append((seed, series))
+            print(f"{len(records)}/{args.seeds}  seed {seed}", flush=True)
+    save(args.out, records, args.runs, args.cost)
+    for step in args.episodes:
+        print(f"Train {step}  Test {args.runs}  Cost {args.cost}")
+        report([series[step] for _, series in records])
 
 
 if __name__ == "__main__":

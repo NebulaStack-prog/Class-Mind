@@ -1,30 +1,35 @@
 """ClassMind desktop application."""
 
 import sys
-from PySide6.QtCore import QTimer, Qt, QSize
+import threading
+import webbrowser
+
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
-    QWidget,
-    QLabel,
-    QHBoxLayout,
-    QVBoxLayout,
-    QPushButton,
-    QComboBox,
-    QSpinBox,
-    QStackedWidget,
-    QFrame,
     QButtonGroup,
-    QProgressBar,
-    QTableWidget,
-    QTableWidgetItem,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
     QHeaderView,
+    QLabel,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
-from model import VARIANTS, STRATEGIES, Study, ACTIONS, SIZE, average
-from view import Classroom, Chart, MINT, FAINT, INK, GOLD, BLUE, RED
+
+from model import ACTIONS, SIZE, STRATEGIES, VARIANTS, Study, average
 from theme import STYLE, icon
+from view import BLUE, FAINT, GOLD, INK, MINT, RED, Chart, Classroom
 
 NAMES = [
     "По правилам",
@@ -125,6 +130,7 @@ def combo(items):
 class App(QWidget):
     def __init__(self):
         super().__init__()
+        self.lab_server = None
         self.setWindowTitle("ClassMind")
         self.setWindowIcon(icon("mark", MINT))
         self.setStyleSheet(STYLE)
@@ -403,6 +409,11 @@ class App(QWidget):
         line = title(comparison, "Сравнение", "class")
         self.caption = label("", 13, MINT, True)
         line.addWidget(self.caption)
+        self.research_btn = button("Исследование", self.open_research)
+        self.research_btn.setToolTip(
+            "Парный анализ в браузере. Независим от текущей демонстрации."
+        )
+        line.addWidget(self.research_btn)
         self.table = self.grid(
             [
                 "Стратегия",
@@ -438,6 +449,27 @@ class App(QWidget):
         comparison.addWidget(self.table)
         self.table.cellClicked.connect(lambda i, j: self.mode.setCurrentIndex(i))
         self.table.cellActivated.connect(lambda i, j: self.mode.setCurrentIndex(i))
+
+    def open_research(self):
+        from lab import server
+
+        try:
+            if self.lab_server is None:
+                self.lab_server = server()
+                threading.Thread(
+                    target=self.lab_server.serve_forever, daemon=True
+                ).start()
+            if not webbrowser.open(self.lab_server.url):
+                QMessageBox.information(self, "Откройте в браузере", self.lab_server.url)
+        except (OSError, ValueError, webbrowser.Error) as error:
+            QMessageBox.warning(self, "Не удалось открыть исследование", str(error))
+
+    def closeEvent(self, event):
+        if self.lab_server is not None:
+            self.lab_server.shutdown()
+            self.lab_server.server_close()
+            self.lab_server = None
+        super().closeEvent(event)
 
     def settings_changed(self, opened):
         if not opened and (

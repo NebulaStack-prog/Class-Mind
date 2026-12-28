@@ -4,3 +4,9 @@ __pycache__/
 replication.csv
 results.csv
 ClassMind.html
+.ruff_cache/
+summary.csv
+!data/summary.csv
+quick.csv
+checkpoints.csv
+no_penalty.csv
