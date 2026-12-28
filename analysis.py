@@ -20,7 +20,7 @@ def read(path):
         if reader.fieldnames not in (HEADER, HEADER + ["miss_cost"]):
             raise ValueError(f"{path}: expected a research.py CSV")
         for r in reader:
-            if None in r.values():
+            if None in r.values() or None in r:
                 raise ValueError(f"{path}: missing data at line {reader.line_num}")
             seed, train, test = (int(r[k]) for k in ("seed", "train", "test"))
             cost = float(r.get("miss_cost", MISS_COST))
@@ -30,7 +30,6 @@ def read(path):
                 and 1 <= test <= 90000
                 and 0 <= cost <= 1
                 and name in POLICIES
-                and None not in r
                 and abs(seed) < 2**53
             ):
                 raise ValueError(f"{path}: invalid protocol at line {reader.line_num}")
@@ -58,6 +57,21 @@ def read(path):
             if pair.keys() != set(POLICIES):
                 raise ValueError(f"{path}: incomplete seed {seed}")
     return groups
+
+
+def compare(records, episodes: int, index: int) -> dict[str, tuple]:
+    """Compute each difference inside a seed, before any rounding."""
+    before, base = [(0, "D"), (episodes, "E"), (episodes, "fixed_on_D")][index]
+    rows = {}
+    for metric in FIELDS:
+        left = [series[before][base][metric] for _, series in records]
+        right = [series[episodes]["D"][metric] for _, series in records]
+        rows[metric] = (
+            mean(left),
+            mean(right),
+            mean(r - l for l, r in zip(left, right)),
+        )
+    return rows
 
 
 def datasets(paths):

@@ -2,7 +2,8 @@
 
 import argparse
 import csv
-from model import Study, Room, EVAL, average
+
+from model import EVAL, Room, Study, average
 
 
 def results(seed, args):
@@ -51,7 +52,27 @@ def main():
     with open(args.out, "w", newline="", encoding="utf-8-sig") as file:
         out = csv.writer(file, delimiter=";")
         out.writerow(
-            "seed episodes runs mode score removed_pct hits_pct random_expected_pct forecast_accuracy_pct always_self_pct brier teacher_return phone_pct class_accuracy_pct switches max_checks recent_repeat_pct coverage variant".split()
+            [
+                "seed",
+                "episodes",
+                "runs",
+                "mode",
+                "score",
+                "removed_pct",
+                "hits_pct",
+                "random_expected_pct",
+                "forecast_accuracy_pct",
+                "always_self_pct",
+                "brier",
+                "teacher_return",
+                "phone_pct",
+                "class_accuracy_pct",
+                "switches",
+                "max_checks",
+                "recent_repeat_pct",
+                "coverage",
+                "variant",
+            ]
         )
         for seed in range(args.seed, args.seed + args.seeds):
             for mode, row, variant in results(seed, args):

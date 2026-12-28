@@ -1,29 +1,60 @@
 """Shared desktop widgets."""
 
+from math import copysign
+
 from PySide6.QtCore import QLocale, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QSizePolicy,
     QSpinBox,
+    QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
 )
 
-from theme import icon
-from view import FAINT, INK, MINT
+from view import FAINT, INK
 
-VIOLET = "#b9adff"
+LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
 
-def card(parent, margin=16):
+def rule(parent):
+    line = QFrame()
+    line.setObjectName("rule")
+    line.setFixedHeight(1)
+    parent.addWidget(line)
+
+
+def grid(headers, rows, left=(0,)):
+    table = QTableWidget(rows, len(headers))
+    table.setHorizontalHeaderLabels(headers)
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    header.setMinimumSectionSize(64)
+    for j in range(len(headers)):
+        table.horizontalHeaderItem(j).setTextAlignment(LEFT if j in left else RIGHT)
+    table.verticalHeader().hide()
+    table.verticalHeader().setDefaultSectionSize(32)
+    table.setAlternatingRowColors(True)
+    table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+    table.setShowGrid(False)
+    table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+    table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+    return table
+
+
+def pane(parent, margin=16):
     frame = QFrame()
-    frame.setObjectName("card")
+    frame.setObjectName("pane")
     parent.addWidget(frame)
     layout = QVBoxLayout(frame)
     layout.setContentsMargins(margin, margin, margin, margin)
@@ -38,43 +69,49 @@ def row(parent, space=10):
     return layout
 
 
-def title(parent, name, key, color=MINT):
-    line = row(parent, 8)
-    mark = QLabel()
-    mark.setPixmap(icon(key, color).pixmap(19, 19))
-    line.addWidget(mark)
-    line.addWidget(label(name, 16, INK, True))
-    line.addStretch()
-    return line
-
-
 def tag(line, text, color):
     line.addWidget(
         label(f'<span style="color:{color}">●</span> &nbsp;{text}', 12, "#c0cde0")
     )
 
 
-def cell(text, color=INK):
+def cell(text, color=INK, align=RIGHT):
     item = QTableWidgetItem(str(text))
-    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+    item.setTextAlignment(align)
     item.setForeground(QColor(color))
     return item
+
+
+def selectable(text, size=15, color=INK):
+    a = label(text, size, color)
+    a.setTextFormat(Qt.TextFormat.PlainText)
+    a.setTextInteractionFlags(
+        Qt.TextInteractionFlag.TextSelectableByMouse
+        | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+    a.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    a.setStyleSheet(
+        a.styleSheet()
+        + ';font-family:"Cascadia Mono","Consolas","DejaVu Sans Mono",monospace'
+    )
+    return a
 
 
 def label(s, size=14, color=INK, bold=False):
     a = QLabel(s)
     a.setStyleSheet(
-        f"font-size:{size}px;color:{color};font-weight:{700 if bold else 400}"
+        f"font-size:{size}px;color:{color};font-weight:{600 if bold else 400}"
     )
     return a
 
 
-def button(name, fn, primary=False):
+def button(name, fn=None, primary=False):
     b = QPushButton(name)
     if primary:
         b.setObjectName("go")
     b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.clicked.connect(fn)
+    if fn is not None:
+        b.clicked.connect(fn)
     return b
 
 
@@ -159,14 +196,13 @@ def decimal(lo, hi, val, step=0.05, places=2):
 
 
 def segmented(parent, names):
-    from PySide6.QtWidgets import QButtonGroup
 
     frame = QFrame()
-    frame.setObjectName("switch")
+    frame.setObjectName("clear")
     parent.addWidget(frame)
     group = QButtonGroup(frame)
     layout = QHBoxLayout(frame)
-    layout.setContentsMargins(5, 5, 5, 5)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(3)
     for i, name in enumerate(names):
         b = QPushButton(name)
@@ -180,6 +216,8 @@ def segmented(parent, names):
 
 
 def fmt(number, digits=2, sign=False):
+    # Match the browser on decimal ties without rounding data used for inference.
+    number += copysign(1e-11, number)
     if abs(number) < 0.5 * 10 ** (-digits):
         number = 0.0
     return (

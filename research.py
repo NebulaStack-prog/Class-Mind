@@ -7,7 +7,7 @@ from pathlib import Path
 from random import Random
 from statistics import mean
 
-from model import EVAL, MISS_COST, TEACHER_GAMMA, Room, average
+from model import EVAL, MISS_COST, Room, average, discounted_return
 
 SEEDS = range(1000, 1030)
 TRAIN, TEST = 300, 20
@@ -16,13 +16,11 @@ POLICIES = ("D", "E", "fixed_on_D")
 HEADER = ["seed", "train", "test", "policy", *FIELDS]
 
 
-def discounted_return(rewards):
-    return sum(TEACHER_GAMMA**t * r for t, r in enumerate(rewards))
-
-
-def evaluate(room, runs=TEST):
+def evaluate(room: Room, runs: int = TEST, *, check_cancel=None) -> tuple:
     trials = []
     for i in range(runs):
+        if check_cancel:
+            check_cancel()
         m = room.run(EVAL + i)
         discounted = discounted_return(r for _, _, r in room.history)
         trials.append(
@@ -39,16 +37,27 @@ def evaluate(room, runs=TEST):
     return average(trials)
 
 
-def train_pair(d, e, start, stop, progress=None):
+def train_pair(d, e, start, stop, progress=None, *, check_cancel=None):
     """Continue both histories with matched episode numbers."""
     for i in range(start, stop):
+        if check_cancel:
+            check_cancel()
         d.run(i, True)
         e.run(i, True)
         if progress and ((i + 1) % 10 == 0 or i + 1 == stop):
             progress(i + 1)
 
 
-def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None, *, capture=None):
+def checkpoints(
+    seed,
+    steps,
+    runs=TEST,
+    cost=MISS_COST,
+    progress=None,
+    *,
+    capture=None,
+    check_cancel=None,
+):
     """Keep training D and E. Use separate rooms for all read-only tests."""
     steps = tuple(steps)
     if (
@@ -65,14 +74,16 @@ def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None, *, captur
     done = 0
     results = {}
     for step in steps:
-        train_pair(d, e, done, step, progress)
+        train_pair(d, e, done, step, progress, check_cancel=check_cancel)
         done = step
         results[step] = {}
         for name, mode, memory in zip(
             POLICIES, (3, 4, 4), (d.memory, e.memory, d.memory)
         ):
             room = Room(mode, seed, memory, miss_cost=cost)
-            results[step][name] = dict(zip(FIELDS, evaluate(room, runs)))
+            results[step][name] = dict(
+                zip(FIELDS, evaluate(room, runs, check_cancel=check_cancel))
+            )
     if capture is not None:
         capture(d.memory, e.memory)
     return results

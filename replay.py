@@ -5,14 +5,14 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QSlider, QVBoxLayout
 
 from model import EVAL, QUESTIONS, STRATEGIES
 from theme import icon
-from view import FAINT, GOLD, INK, MINT, Classroom
-from widgets import VIOLET, button, card, fmt, label, row, title
+from view import FAINT, INK, Classroom
+from widgets import button, fmt, label, pane, row
 
 
 class Replay(QDialog):
     def __init__(self, parent, rooms, names, episodes):
         super().__init__(parent)
-        self.setWindowTitle("ClassMind  ·  Сравнение двух классов")
+        self.setWindowTitle("ClassMind – парное воспроизведение")
         self.setWindowModality(Qt.WindowModality.WindowModal)
         screen = parent.screen().availableGeometry()
         self.resize(min(1260, screen.width() - 48), min(830, screen.height() - 64))
@@ -21,56 +21,54 @@ class Replay(QDialog):
         self.clock.setInterval(420)
         self.clock.timeout.connect(self.forward)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(12)
         top = row(layout)
-        top.addWidget(label("Один тест в двух условиях", 20, INK, True))
+        top.addWidget(label("Демонстрация одного теста", 16, INK, True))
         top.addStretch()
         top.addWidget(
             label(
-                f"Seed {rooms[0].seed}   ·   Тест {EVAL}   ·   Обучение до {episodes} эп.",
+                f"Серия {rooms[0].seed}     Эпизоды обучения  {episodes}",
                 13,
                 FAINT,
             )
         )
         panels = row(layout, 14)
         self.views = []
-        for room, name, color in zip(rooms, names, (VIOLET, MINT)):
+        for room, name in zip(rooms, names):
             room.reset(EVAL)
-            box = card(panels, 12)
-            line = title(box, name, "class", color)
-            state = label("", 13, color, True)
-            line.addWidget(state)
+            box = pane(panels, 10)
+            box.addWidget(label(name, 15, INK, True))
+            state = label("", 13, FAINT)
+            box.addWidget(state)
             board = Classroom()
-            board.setMinimumSize(310, 220)
+            board.setMinimumSize(246, 180)
+            board.index = -1
             board.room = room
             board.setAccessibleName(name)
             box.addWidget(board, 1)
-            latest = label("", 13, GOLD)
+            latest = label("", 12, FAINT)
+            latest.setMinimumWidth(1)
             box.addWidget(latest)
             stats = QHBoxLayout()
             box.addLayout(stats)
             numbers = []
-            for key in ["Телефон", "Пропуски", "Награда", "Ср. балл"]:
+            for key in ["Телефон", "Пропуски", "Сумма", "Балл"]:
                 col = QVBoxLayout()
                 col.setSpacing(2)
-                num = label("", 18, color, True)
+                num = label("", 15, INK, True)
                 col.addWidget(num)
                 col.addWidget(label(key, 12, FAINT))
                 stats.addLayout(col, 1)
                 numbers.append(num)
             self.views.append((board, state, latest, numbers))
-        layout.addWidget(
-            label(
-                "Луч показывает следующую проверку. Под классом — итог последнего шага и накопленные показатели.",
-                13,
-                FAINT,
-            )
-        )
         bottom = row(layout)
-        self.play = button("Пуск", self.toggle, True)
-        self.step = button("Шаг", self.forward_manual)
+        self.play = button("Запустить", self.toggle, True)
+        self.step = button("Следующий вопрос", self.forward_manual)
         self.step.setIcon(icon("next"))
+        self.step.setAccessibleName("Следующий вопрос")
+        self.step.setToolTip("Следующий вопрос")
+        self.play.setFixedWidth(106)
         self.position = QSlider(Qt.Orientation.Horizontal)
         self.position.setRange(0, QUESTIONS)
         self.position.setAccessibleName("Номер вопроса")
@@ -84,9 +82,14 @@ class Replay(QDialog):
         bottom.addWidget(self.position, 1)
         bottom.addWidget(self.count)
         bottom.addWidget(self.restart)
-        bottom.addWidget(button("Закрыть", self.close))
+        self.close_btn = button("Закрыть", self.close)
+        bottom.addWidget(self.close_btn)
         self.render(0)
         self.finished.connect(self.pause)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.step.setText("Следующий вопрос" if self.width() >= 850 else "")
 
     def toggle(self):
         if self.clock.isActive():
@@ -99,7 +102,7 @@ class Replay(QDialog):
 
     def pause(self):
         self.clock.stop()
-        self.play.setText("Пуск")
+        self.play.setText("Запустить")
 
     def forward_manual(self):
         self.pause()
@@ -120,29 +123,31 @@ class Replay(QDialog):
                 r.step()
             board.update()
             state.setText(
-                f"Финиш на {r.time}" if r.done else STRATEGIES[r.prediction.strategy]
+                f"Завершено вопросов   {r.time}"
+                if r.done
+                else STRATEGIES[r.prediction.strategy]
             )
             if r.history:
                 p, h, reward = r.history[-1]
                 outcome = "обнаружен телефон" if h else "самостоятельно"
                 latest.setText(
-                    f"№ {r.time}   ·   Ученик {p.target + 1:02}   ·   {outcome}   ·   {fmt(reward, 2, True)}"
+                    f"№ {r.time}   Ученик {p.target + 1:02}   {outcome}   {fmt(reward, 2, True)}"
                 )
             else:
-                latest.setText("Проверок пока не было")
+                latest.setText("")
             m = r.metrics()
             for item, value in zip(
                 nums,
                 [
-                    f"{fmt(m[8], 1)}%",
+                    f"{fmt(m[8])} %",
                     str(r.attempts - r.hits),
                     fmt(r.reward),
-                    fmt(m[0], 1),
+                    fmt(m[0]),
                 ],
             ):
                 item.setText(value)
         done = all(r.done for r in self.rooms)
         self.step.setEnabled(not done)
-        self.count.setText(f"{t} / {QUESTIONS}")
+        self.count.setText(f"{max(r.time for r in self.rooms)} / {QUESTIONS}")
         if done:
             self.pause()

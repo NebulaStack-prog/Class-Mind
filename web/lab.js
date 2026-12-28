@@ -4,13 +4,22 @@ const put = (id, value) => {
   el(id).textContent = value;
 };
 const fields = {
-  reward: "Награда учителя",
-  discounted: "С учётом дисконта",
+  reward: "Сумма наград",
+  discounted: "Награда с дисконтом",
   hits: "Обнаружения",
   missed: "Пропуски",
   phone_pct: "Ответы с телефоном",
   removed_pct: "Выбывшие",
   score: "Балл из 100",
+};
+const definitions = {
+  reward: "Сумма наград за тест без дисконта. При пересчёте меняется только цена пропуска.",
+  discounted: "Награда с весами 0,9 в степени номера шага с нуля при исходном штрафе.",
+  hits: "Обнаруженные ответы с телефоном за тест.",
+  missed: "Ответы с телефоном, которые не попали под проверку.",
+  phone_pct: "Доля ответов с телефоном от фактического числа ответов.",
+  removed_pct: "Доля выбывших среди 18 учеников.",
+  score: "Средний итоговый балл всех 18 учеников. Выбывшие получают ноль.",
 };
 const fmt = (x, places = 3) =>
   (Math.abs(x) + 1e-11 < 0.5 * 10 ** -places ? 0 : x + Math.sign(x) * 1e-11)
@@ -24,7 +33,7 @@ const options = (id, entries) =>
 const pct = (field) => field.endsWith("_pct");
 const labels = {
   "research.csv": "Исходные серии",
-  "holdout.csv": "Новые серии",
+  "holdout.csv": "Проверочные серии",
   "zero.csv": "Обучение без штрафа",
 };
 const presets = { fast: [3000, 3, 25, 5, 0.05], full: [2000, 30, 300, 20, 0.05] };
@@ -84,7 +93,7 @@ function addBatch(item) {
 }
 for (const s of input.studies) {
   const range = s.rows[0].seed + "–" + s.rows.at(-1).seed;
-  const name = (labels[s.source] || s.source) + " · " + range;
+  const name = (labels[s.source] || s.source) + " " + range;
   const group = batches.find(
     (b) =>
       b.name === name &&
@@ -150,19 +159,20 @@ function graph(rows, values, a, b, title, name) {
       x === 0 ? "0" : fmt(x, Math.abs(x) >= 100 ? 0 : 2),
     );
   }
+  const rate = pct(el("field").value);
   const describe = (i) =>
-    "Seed " +
+    "Серия " +
     rows[i].seed +
-    "  ·  " +
+    "    " +
     title +
     " " +
-    fmt(a[i]) +
-    "  ·  " +
+    fmt(a[i]) + (rate ? " %" : "") +
+    "    " +
     name +
     " " +
-    fmt(b[i]) +
-    "  ·  Δ " +
-    signed(values[i]);
+    fmt(b[i]) + (rate ? " %" : "") +
+    "    Δ " +
+    signed(values[i]) + (rate ? " п. п." : "");
   const show = (i) => {
     inspectIndex = i;
     put("inspect", describe(i));
@@ -218,31 +228,31 @@ function render() {
     choice = el("base").value;
   const target = choice === "memory" ? "fixed_on_D" : "D";
   const base = choice === "memory" ? "E" : choice;
-  const targetName = target === "D" ? "D" : "Контроль";
+  const targetName = target === "D" ? "Взаимное обучение" : "После замены";
   const field = el("field").value,
     cost = +el("price").value;
   const rescored = Math.abs(cost - study.cost) > 1e-10;
-  const label = base === "E" ? "E" : "Контроль";
+  const label = base === "E" ? "Фиксированная стратегия" : "После замены";
   const delta = (k) => mean(rows.map((r) => r[target][k] - r[base][k]));
   put(
     "heading",
-    base === "E" ? "Совместное обучение и правило по прогнозу" : "Замена стратегии у обученного учителя",
+    base === "E" ? "Сравнение преподавателей" : "Замена стратегии",
   );
   put(
     "meta",
-    "Тестов на условие в паре — " + study.test + " · штраф при обучении " + fmt(study.cost, 3),
+    "Тестов на условие в паре – " + study.test + ". Штраф при обучении " + fmt(study.cost, 3),
   );
   put(
     "explain",
     base === "E"
-      ? "В D учитель учится выбирать стратегию. В E он всегда выбирает по прогнозу. Ученики обучаются отдельно в каждом режиме."
-      : "В обоих условиях берём память класса и статистику проверок из D. В контроле учитель всегда выбирает по прогнозу. Обучение во время теста отключено.",
+      ? "При взаимном обучении учитель выбирает стратегию по Q. При фиксированной стратегии он всегда выбирает по прогнозу. Ученики обучаются отдельно в каждом режиме."
+      : "В обоих условиях берём память класса и статистику проверок после взаимного обучения. После замены учитель всегда выбирает по прогнозу. Обучение во время теста отключено.",
   );
   if (target === "fixed_on_D") {
-    put("heading", "Одинаковое правило после разного обучения");
+    put("heading", "Разная история обучения");
     put(
       "explain",
-      "В обоих тестах учитель выбирает по прогнозу. В контроле берём память учеников и статистику проверок из D, в E — из E. Разделить вклад этих двух компонентов здесь нельзя.",
+      "В обоих тестах учитель выбирает по прогнозу. Различается история обучения учеников и статистика проверок. Разделить вклад этих двух компонентов здесь нельзя.",
     );
   }
   put("targetName", targetName);
@@ -255,7 +265,7 @@ function render() {
       ? "Меняется только сумма наград за прежние действия. Остальные строки, включая дисконт, сохраняют исходные значения. Для переобучения выберите «Новый опыт»."
       : "За обнаружение учитель получает 1, за каждый пропуск теряет " +
           fmt(cost, 3) +
-          ". Сдвиньте ползунок, чтобы пересчитать награду на тех же действиях.",
+          ".",
   );
   put("formula", fmt(delta("hits")) + " − " + fmt(cost) + " × (" + fmt(delta("missed")) + ")");
   put(
@@ -272,14 +282,15 @@ function render() {
     const diff = a.map((v, i) => v - b[i]),
       ci = interval(diff),
       avg = mean(diff);
-    const suffix = pct(k) ? "%" : "";
+    const suffix = pct(k) ? " %" : "";
     const tr = el("metrics").insertRow();
+    tr.title = definitions[k];
     const line = [
       title + (k === "reward" && rescored ? " (пересчёт)" : ""),
       fmt(mean(a)) + suffix,
       fmt(mean(b)) + suffix,
       signed(avg) + (pct(k) ? " п. п." : ""),
-      ciText(ci),
+      ciText(ci) + (ci && pct(k) ? " п. п." : ""),
     ];
     for (const v of line) tr.insertCell().textContent = v;
     if (field !== k) continue;
@@ -289,12 +300,13 @@ function render() {
       "unit",
       targetName +
         " − " +
-        (base === "E" ? "E" : "контроль") +
+        label +
         " · " +
         line[0] +
         (pct(k) ? ", п. п." : ""),
     );
-    put("ci", ciText(ci));
+    put("ci", ciText(ci) + (ci && pct(k) ? " п. п." : ""));
+    put("axis", "Разность по сериям" + (pct(k) ? ", п. п." : ", " + line[0].toLowerCase()));
     put(
       "positive",
       targetName + " выше в " + diff.filter((x) => x > 1e-10).length + " из " + n + " пар",
@@ -430,7 +442,7 @@ async function run(e) {
             name:
               "Опыт " +
               (batches.filter((b) => b.list[0].source === "live").length + 1) +
-              " · seed " +
+              ". Номер серии " +
               seed,
             list: [s],
           });
@@ -449,7 +461,7 @@ async function run(e) {
             (s.rows.length + 1) +
             " из " +
             count +
-            " · seed " +
+            ". Номер серии " +
             event.seed +
             " · " +
             (event.step === train ? "тестирование" : "обучение " + event.step + " / " + train) +
@@ -458,12 +470,12 @@ async function run(e) {
       }
     });
     if (s.rows.length !== count) throw Error("Расчёт прерван до последней пары.");
-    put("status", "Готово. Пар в новом опыте — " + count + ". Сохраните CSV до закрытия страницы.");
+    put("status", "Готово. Пар в новом опыте – " + count + ". Сохраните CSV до закрытия страницы.");
   } catch (error) {
     put(
       "status",
       (error.name === "AbortError" ? "Остановлено." : error.message) +
-        " Готовых пар — " +
+        " Готовых пар – " +
         s.rows.length +
         ".",
     );

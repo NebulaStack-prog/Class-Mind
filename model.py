@@ -1,42 +1,52 @@
-"""ClassMind 0.9. Independent tabular agents in a synthetic classroom."""
+"""ClassMind 1.0 Research Edition. Independent tabular agents in a synthetic classroom."""
 
 import math
 import random
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-VERSION = "0.9"
+VERSION = "1.0 Research Edition"
 SIZE, QUESTIONS = 18, 100
 STUDENT_ALPHA, STUDENT_GAMMA = 0.18, 1.0
 TEACHER_ALPHA, TEACHER_GAMMA = 0.12, 0.9
 MISS_COST = 0.05
 
 
-def exploration_rate(episode):
+def exploration_rate(episode: int) -> float:
     return max(0.05, 0.32 * math.exp(-episode / 75))
 
 
-def forecast_probability(hits, checks):
+def forecast_probability(hits: float, checks: float) -> float:
     return (hits + 1) / (checks + 2)
 
 
-def confidence_signal(success, noise):
+def confidence_signal(success: float, noise: float) -> float:
     return min(1.0, max(0.0, success + noise))
 
 
-def teacher_reward(hits, attempts, miss_cost=MISS_COST):
+def student_reward(before: int, after: int) -> int:
+    return after - before
+
+
+def discounted_return(rewards: Iterable[float]) -> float:
+    return sum(TEACHER_GAMMA**t * r for t, r in enumerate(rewards))
+
+
+def teacher_reward(hits: int, attempts: int, miss_cost: float = MISS_COST) -> float:
     return hits - miss_cost * (attempts - hits)
 
 
+# Order matches A–E in the study protocol and CSV exports.
 MODES = (
-    "A · Оба по правилам",
-    "B · Учатся ученики",
-    "C · Учится учитель",
-    "D · Учатся обе стороны",
-    "E · Учитель по прогнозу",
+    "Без обучения",
+    "Обучение учеников",
+    "Обучение преподавателя",
+    "Взаимное обучение",
+    "Фиксированная стратегия",
 )
 ACTIONS = ("Самостоятельно", "Телефон")
 EVAL = 100000
-VARIANTS = ("0.5 · исходная", "Только ученики", "Только учитель", "0.6 · полная")
+VARIANTS = ("Исходная", "Только ученики", "Только преподаватель", "Полная")
 STRATEGIES = ("По прогнозу", "Равномерно", "Мало наблюдений")
 DIFFICULTY = ("Лёгкий", "Сложный")
 
@@ -48,7 +58,17 @@ def choose(q, allowed, rng, epsilon):
     return rng.choice([i for i in allowed if q[i] == best])
 
 
-def update(table, state, action, reward, future, width, alpha, gamma):
+def update(
+    table: dict,
+    state,
+    action: int,
+    reward: float,
+    future: float,
+    width: int,
+    alpha: float,
+    gamma: float,
+) -> None:
+    """One Q-learning step. The caller supplies zero future value at termination."""
     row = table.setdefault(state, [0.0] * width)
     row[action] += alpha * (reward + gamma * future - row[action])
 
@@ -75,7 +95,7 @@ class Student:
 class Memory:
     pupils: list = field(default_factory=lambda: [{} for _ in range(SIZE)])
     teacher: dict = field(default_factory=dict)
-    # Empirical forecasts use only inspected actions, grouped by pupil and warning.
+    # One inspected context per step. The full model also keys on difficulty.
     counts: dict = field(default_factory=dict)
 
 
@@ -207,7 +227,7 @@ class Room:
         q = self.memory.pupils[i].get(state, (0.0, 0.0))
         return choose(q, (0, 1), self.rng[i], self.eps)
 
-    def step(self):
+    def step(self) -> None:
         if self.done:
             return
         pred = self.prediction
@@ -236,7 +256,7 @@ class Room:
         self.majority_correct += 1 - hit
         self.brier += (pred.probability - hit) ** 2
         self.attempts += phones
-        # The simulator computes this scalar after the step. No identities of misses.
+        # With a positive cost the scalar encodes the number of misses, not their identities.
         reward = teacher_reward(hit, phones, self.miss_cost)
         self.reward += reward
         if not self.training:
@@ -280,7 +300,7 @@ class Room:
                     table,
                     states[i],
                     s.action,
-                    s.score - before,
+                    student_reward(before, s.score),
                     future,
                     2,
                     STUDENT_ALPHA,
@@ -367,18 +387,30 @@ class Study:
         self.episodes = 0
         self.curves = [[] for _ in MODES]
 
-    def train(self, steps):
-        for _ in range(steps):
-            for i, room in enumerate(self.rooms):
-                self.curves[i].append(room.run(self.episodes, True))
-            self.episodes += 1
+    def train_cycle(self):
+        """One matched episode. Yield between modes for cooperative scheduling."""
+        for i, room in enumerate(self.rooms):
+            self.curves[i].append(room.run(self.episodes, True))
+            if i + 1 < len(self.rooms):
+                yield
+        self.episodes += 1
 
-    def demo(self, mode):
+    def train(self, steps: int) -> None:
+        for _ in range(steps):
+            for _ in self.train_cycle():
+                pass
+
+    def demo(self, mode: int) -> Room:
         return Room(mode, self.seed, self.rooms[mode].memory, self.variant)
 
-    def evaluate(self, runs=20):
-        results = []
-        for mode in range(len(MODES)):
+    def test_samples(self, runs: int):
+        for mode in range(len(self.rooms)):
             room = self.demo(mode)
-            results.append(average([room.run(EVAL + i) for i in range(runs)]))
-        return results
+            for i in range(runs):
+                yield mode, room.run(EVAL + i)
+
+    def evaluate(self, runs: int = 20) -> list[tuple]:
+        samples = [[] for _ in self.rooms]
+        for mode, metrics in self.test_samples(runs):
+            samples[mode].append(metrics)
+        return [average(group) for group in samples]

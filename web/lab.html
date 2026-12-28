@@ -2,7 +2,7 @@
 <html lang="ru">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ClassMind • Исследование контрольной работы</title>
+  <title>ClassMind 1.0 Research Edition</title>
   <link rel="icon" href="data:," />
   <style>
     * {
@@ -54,10 +54,6 @@
       font-size: 22px;
       letter-spacing: -0.7px;
     }
-    nav span {
-      color: #c3d1e4;
-      font-size: 14px;
-    }
     nav svg {
       color: var(--sea);
       width: 29px;
@@ -69,10 +65,10 @@
     }
     .hero {
       justify-content: space-between;
-      padding: 24px 0 34px;
+      padding: 12px 0;
     }
     .hero img {
-      width: 218px;
+      width: 130px;
       border-radius: 10px;
     }
     h1,
@@ -82,15 +78,10 @@
       margin: 0;
     }
     h1 {
-      font-size: clamp(28px, 3vw, 39px);
+      font-size: clamp(22px, 2vw, 28px);
       line-height: 1.13;
       letter-spacing: -1px;
       max-width: 770px;
-    }
-    .hero p {
-      color: #c7d7e9;
-      max-width: 760px;
-      margin-top: 12px;
     }
     h2 {
       font-size: 21px;
@@ -178,7 +169,7 @@
     .sheet {
       padding: 24px;
       background: white;
-      border-radius: 15px;
+      border-radius: 6px;
       border: 1px solid var(--line);
       margin-bottom: 16px;
     }
@@ -201,7 +192,7 @@
     }
     #effect {
       font-weight: 700;
-      font-size: clamp(38px, 4.6vw, 65px);
+      font-size: clamp(32px, 3vw, 42px);
       letter-spacing: -2px;
       line-height: 1.1;
       margin: 4px 0 9px;
@@ -261,11 +252,15 @@
       min-width: 0;
     }
     .math {
-      font-size: clamp(21px, 2.1vw, 29px);
-      font-weight: bold;
-      letter-spacing: -0.8px;
+      font: 16px/1.5 "Cascadia Mono", Consolas, monospace;
       margin: 12px 0;
-      color: var(--teal);
+    }
+    #method {
+      margin: 8px 0 18px;
+    }
+    #method summary {
+      font-size: 15px;
+      color: var(--sub);
     }
     .muted,
     .twocol p,
@@ -341,7 +336,7 @@
     }
     @media (max-width: 900px) {
       .hero img {
-        width: 175px;
+        width: 110px;
       }
       .tools label:first-child {
         flex-basis: 100%;
@@ -354,9 +349,6 @@
       }
       .metric {
         width: 36%;
-      }
-      nav span {
-        display: none;
       }
     }
     @media (max-width: 680px) {
@@ -444,9 +436,6 @@
       footer {
         display: none !important;
       }
-      .hero p {
-        color: var(--sub);
-      }
       .sheet {
         break-inside: avoid;
       }
@@ -464,16 +453,11 @@
         <path d="M2 7 12 2 22 7 12 12Z M2 12 12 17 22 12 M2 17 12 22 22 17" />
       </svg>
       <strong>ClassMind</strong>
-      <span>Агентное моделирование</span>
       <button id="new" aria-controls="runbox" aria-expanded="false">Новый опыт</button>
     </nav>
     <div class="hero">
       <div>
-        <h1>Что меняется, когда учитель и&nbsp;ученики учатся вместе?</h1>
-        <p>
-          В классе 18 виртуальных учеников. Учитель проверяет одного ученика за вопрос. В тесте до 100
-          вопросов. Сравним, как выбор стратегии влияет на награду учителя и ответы класса.
-        </p>
+        <h1>Парные эксперименты</h1>
       </div>
       <img
         src="data:image/png;base64,BOARD_PNG"
@@ -492,7 +476,7 @@
       <form id="runform">
         <div class="tools">
           <label>
-            Первый seed
+            Первая серия
             <input id="seed" type="number" min="0" max="1000000000" value="3000" required />
           </label>
           <label>
@@ -517,7 +501,6 @@
         <div class="flex">
           <button type="button" id="fast">Быстрый опыт</button>
           <button type="button" id="full">Повторить 30 пар</button>
-          <small>Параметры изменяют обучение. Для демонстрации начните с трёх пар.</small>
         </div>
         <progress id="progress" value="0" max="1" hidden></progress>
         <p id="status" role="status"></p>
@@ -535,9 +518,9 @@
       <label>
         Сравнение
         <select id="base">
-          <option value="E">D − E · разное обучение</option>
-          <option value="fixed_on_D">D − контроль на D</option>
-          <option value="memory">Контроль на D − E</option>
+          <option value="E">Сравнение преподавателей</option>
+          <option value="fixed_on_D">Замена стратегии</option>
+          <option value="memory">Разная история обучения</option>
         </select>
       </label>
       <label>
@@ -550,7 +533,10 @@
         <h2 id="heading"></h2>
         <small id="meta"></small>
       </div>
-      <p id="explain"></p>
+      <details id="method">
+        <summary>Подробнее</summary>
+        <p id="explain"></p>
+      </details>
       <div class="stats">
         <div class="metric">
           <div class="label" id="unit"></div>
@@ -561,7 +547,7 @@
         </div>
         <div class="figure">
           <div class="flex between">
-            <b>Разность по сериям</b>
+            <b><span id="axis"></span></b>
             <span id="positive" class="tag"></span>
           </div>
           <svg id="graph" role="group" aria-label="Парные разности по порядку серий"></svg>
@@ -578,14 +564,14 @@
     </section>
     <section class="sheet twocol">
       <div>
-        <h2>Из чего складывается награда?</h2>
+        <h2>Разность суммарных наград</h2>
         <div class="math" id="formula"></div>
         <p id="parts"></p>
       </div>
       <div>
         <div class="flex between">
           <b id="priceLabel"></b>
-          <button id="restore">Вернуть штраф</button>
+          <button id="restore">Сбросить</button>
         </div>
         <input
           type="range"
@@ -601,14 +587,14 @@
     <section class="sheet">
       <div class="flex between">
         <h2>Средние за контрольную</h2>
-        <button id="save">Скачать пары CSV</button>
+        <button id="save">Сохранить CSV</button>
       </div>
       <div class="scroll">
         <table>
           <thead>
             <tr>
               <th>Показатель</th>
-              <th id="targetName">D</th>
+              <th id="targetName"></th>
               <th id="baseName"></th>
               <th>Разность</th>
               <th>95%-й интервал</th>
@@ -625,12 +611,12 @@
     <details class="sheet">
       <summary>Как устроен эксперимент</summary>
       <p>
-        <b>D.</b>
-        Ученики и учитель учатся на наградах. Учитель выбирает одно из трёх правил — высокий прогноз,
+        <b>Взаимное обучение (D).</b>
+        Ученики и учитель учатся на наградах. Учитель выбирает одно из трёх правил – высокий прогноз,
         мало проверок за тест или мало наблюдений в похожей ситуации.
       </p>
       <p>
-        <b>E.</b>
+        <b>Фиксированная стратегия (E).</b>
         Ученики обучаются отдельно. Учитель обновляет статистику, но всегда проверяет ученика с
         максимальным прогнозом среди допустимых кандидатов.
       </p>
@@ -643,12 +629,12 @@
         <b>Единица анализа.</b>
         Один seed задаёт начальные условия и потоки случайных чисел. Внутри пары совпадают вопросы и
         подготовка. Сначала берём среднее тестов с замороженной памятью, потом разность выбранных
-        условий. Доля ответов с телефоном считается от всех ответов активных участников, доля выбывших —
+        условий. Доля ответов с телефоном считается от всех ответов активных участников, доля выбывших –
         от 18 учеников.
       </p>
       <p>
         <b>Интервалы.</b>
-        Бутстрэп по целым парам, 10 000 выборок с возвращением, seed 1701. Границы — 250-е и 9750-е
+        Бутстрэп по целым парам, 10 000 выборок с возвращением, seed 1701. Границы – 250-е и 9750-е
         средние по возрастанию. При малом числе пар оценка ненадёжна. Порядок серий определяется seed.
         Промежуточные оценки нужны для иллюстрации и не служат правилом остановки.
       </p>
@@ -661,7 +647,7 @@
       </p>
     </details>
     <footer class="muted">
-      ClassMind · Только синтетические данные. По модели нельзя делать выводы об отдельных людях или
+      Только синтетические данные. По модели нельзя делать выводы об отдельных людях или
       рекомендовать меры школьного контроля.
     </footer>
   </main>

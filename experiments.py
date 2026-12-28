@@ -1,64 +1,74 @@
 """Native paired comparisons. Only the worker trains, never the demo room."""
 
 from dataclasses import dataclass
-from statistics import mean
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
     QGridLayout,
+    QHeaderView,
     QMessageBox,
     QProgressBar,
+    QTableWidget,
     QVBoxLayout,
 )
 
-from analysis import ROOT, read
-from model import MISS_COST, Room
+from analysis import ROOT, compare, read
+from model import MISS_COST, MODES, Room
 from replay import Replay
 from research import checkpoints, save, train_pair
 from theme import icon
 from view import FAINT, INK, MINT
-from widgets import VIOLET, button, card, fmt, label, note, row, segmented, spin, title
+from widgets import (
+    LEFT,
+    button,
+    cell,
+    fmt,
+    grid,
+    label,
+    note,
+    row,
+    rule,
+    segmented,
+    spin,
+)
 
 # The right condition is the target of every contrast.
 SCENARIOS = (
     (
-        "01    До и после",
-        "Как обучение меняет поведение класса?",
-        "В режиме D учатся обе стороны. Сравните тот же класс до и после обучения на одинаковых тестах. Следите за долей ответов с телефоном и выбыванием.",
-        "D до обучения",
-        "D после обучения",
+        "До и после обучения",
+        "Взаимное обучение. Одинаковые тесты при пустой и обученной памяти.",
+        "До обучения",
+        "После обучения",
     ),
     (
-        "02    Два учителя",
-        "Что даёт совместное обучение?",
-        "В E учитель всегда следует прогнозу. В D он учится выбирать из трёх стратегий. В каждом режиме ученики обучаются заново. Сравните награду, поимки и пропуски.",
-        "E  ·  Прогноз",
-        "D  ·  Обучение",
+        "Сравнение преподавателей",
+        "В каждой среде ученики обучаются отдельно. Слева преподаватель всегда выбирает по прогнозу, справа он обучается выбирать стратегию.",
+        MODES[4],
+        MODES[3],
     ),
     (
-        "03    Замена стратегии",
-        "Важен ли выбор учителя на самом тесте?",
-        "Сохраняем учеников и статистику проверок из D. Только в контроле заменяем выбор по Q на максимальный прогноз. Сравните разницу наград с опытом 02.",
-        "Контроль",
-        "D  ·  Обучение",
+        "Замена стратегии",
+        "Условия используют общую память после взаимного обучения. Слева преподаватель на тесте следует прогнозу, справа выбирает стратегию по Q.",
+        "После замены",
+        "Без замены",
     ),
 )
 METRICS = (
-    ("phone_pct", "С телефоном", "Доля от всех фактически данных ответов."),
+    ("phone_pct", "Ответы с телефоном", "Доля от всех фактически данных ответов."),
     ("removed_pct", "Выбыло учеников", "Доля от исходных 18 учеников."),
     (
         "score",
         "Средний балл",
         "Итоговый балл в среднем по 18 ученикам, включая выбывших.",
     ),
-    ("hits", "Обнаружено", "Число обнаруженных попыток за контрольную."),
-    ("missed", "Пропущено", "Ответы с телефоном, которые не попали под проверку."),
-    ("reward", "Награда учителя", "Обнаружения минус 0,05 за каждый пропуск."),
+    ("hits", "Обнаружения", "Число обнаруженных попыток за контрольную."),
+    ("missed", "Пропуски", "Ответы с телефоном, которые не попали под проверку."),
+    ("reward", "Сумма наград", "Обнаружения минус 0,05 за каждый пропуск."),
     (
         "discounted",
-        "С дисконтом",
+        "Награда с дисконтом",
         "Сумма наград учителя с весами 0,9 в степени номера шага, начиная с нуля.",
     ),
 )
@@ -71,13 +81,14 @@ class Plan:
     episodes: int = 25
     tests: int = 3
 
-    def caption(self):
+    def caption(self, index: int) -> str:
         seeds = (
             str(self.seed)
             if self.pairs == 1
             else f"{self.seed}–{self.seed + self.pairs - 1}"
         )
-        return f"Seed {seeds}   ·   0 и {self.episodes} эп.   ·   Тестов {self.tests}"
+        points = f"0 и {self.episodes}" if index == 0 else str(self.episodes)
+        return f"Номера серий  {seeds}      Эпизоды  {points}      Тестов на условие  {self.tests}"
 
 
 ARCHIVE = Plan(2000, 30, 300, 20)
@@ -89,16 +100,6 @@ def archive_records():
         (s, {k: groups[k, ARCHIVE.tests, MISS_COST][s] for k in (0, ARCHIVE.episodes)})
         for s in range(ARCHIVE.seed, ARCHIVE.seed + ARCHIVE.pairs)
     ]
-
-
-def compare(records, episodes, index):
-    before, base = [(0, "D"), (episodes, "E"), (episodes, "fixed_on_D")][index]
-    rows = {}
-    for metric, *_ in METRICS:
-        left = mean(series[before][base][metric] for _, series in records)
-        right = mean(series[episodes]["D"][metric] for _, series in records)
-        rows[metric] = (left, right, right - left)
-    return rows
 
 
 def replay_rooms(seed, memories, index):
@@ -121,6 +122,10 @@ class Run(QThread):
     def capture(self, d, e):
         self.memories = (d, e)
 
+    def check_cancel(self):
+        if self.isInterruptionRequested():
+            raise InterruptedError()
+
     def run(self):
         plan = self.plan
         count = 1 if self.preview else plan.pairs
@@ -129,8 +134,7 @@ class Run(QThread):
                 seed = plan.seed + j
 
                 def notify(n, j=j):
-                    if self.isInterruptionRequested():
-                        raise InterruptedError()
+                    self.check_cancel()
                     done = (j + n / (plan.episodes + 1)) / count
                     stage = (
                         "Тестирование"
@@ -138,13 +142,15 @@ class Run(QThread):
                         else f"Эпизод {n} / {plan.episodes}"
                     )
                     self.progress.emit(
-                        f"Серия {j + 1} / {count}   ·   {stage}", int(done * 100)
+                        f"Серия {j + 1} / {count}     {stage}", int(done * 100)
                     )
 
                 notify(0)
                 if self.preview:
                     d, e = Room(3, seed), Room(4, seed)
-                    train_pair(d, e, 0, plan.episodes, notify)
+                    train_pair(
+                        d, e, 0, plan.episodes, notify, check_cancel=self.check_cancel
+                    )
                     self.capture(d.memory, e.memory)
                 else:
                     series = checkpoints(
@@ -152,6 +158,7 @@ class Run(QThread):
                         (0, plan.episodes),
                         plan.tests,
                         progress=notify,
+                        check_cancel=self.check_cancel,
                         capture=self.capture if j == 0 else None,
                     )
                     self.records.append((seed, series))
@@ -169,138 +176,133 @@ class ExperimentPage(QObject):
         self.replay = None
         self.memories = None
         self.records = []
+        self.last_run = None
         self.origin = "Пример"
+        self.small = False
         self.cancelled = False
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(14, 14, 14, 14)
         layout.setSpacing(12)
         self.scenarios = segmented(layout, [s[0] for s in SCENARIOS])
+        for i, s in enumerate(SCENARIOS):
+            self.scenarios.button(i).setToolTip(s[1])
         self.scenarios.idClicked.connect(self.refresh)
-        case = card(layout, 15)
-        case.setSpacing(6)
-        self.question = label("", 19, INK, True)
-        case.addWidget(self.question)
-        self.description = note("", 14, "#c0cbe4")
-        case.addWidget(self.description)
-        bottom = row(layout, 14)
-        layout.setStretch(2, 1)
-        results = card(bottom)
-        bottom.setStretch(0, 1)
-        line = title(results, "Результаты", "chart", MINT)
-        self.export = button("CSV", self.download)
-        self.export.setToolTip("Сохранить данные всех трёх опытов по сериям")
-        self.export.setIcon(icon("export"))
-        self.watch = button("Два класса", self.show_replay)
-        self.watch.setIcon(icon("compare", VIOLET))
-        self.watch.setToolTip("Показать первый тест первой серии в обоих условиях")
-        line.addWidget(self.watch)
-        line.addWidget(self.export)
-        self.source = label("", 12, FAINT)
-        results.addWidget(self.source)
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(5)
-        grid.setVerticalSpacing(3)
-        results.addLayout(grid, 1)
-        self.headers = []
-        self.values = {}
-        for j, (name, color) in enumerate(
-            zip(("Среднее за тест", "", "", "Разница"), (FAINT, VIOLET, MINT, INK))
-        ):
-            h = label(name, 12, color, True)
-            h.setContentsMargins(4, 0, 4, 0)
-            h.setAlignment(
-                Qt.AlignmentFlag.AlignVCenter
-                | (Qt.AlignmentFlag.AlignRight if j else Qt.AlignmentFlag.AlignLeft)
-            )
-            self.headers.append(h)
-            grid.addWidget(h, 0, j)
-            grid.setColumnStretch(j, 4 if j == 0 else 3)
-        self.headers[3].setToolTip(
-            "Правый столбец минус левый. Для долей — процентные пункты."
-        )
-        for n, (name, caption, info) in enumerate(METRICS, 1):
-            self.values[name] = []
-            for j in range(4):
-                item = label(
-                    caption if not j else "", 14, (INK, VIOLET, MINT, INK)[j], j == 3
-                )
-                item.setAlignment(
-                    Qt.AlignmentFlag.AlignVCenter
-                    | (Qt.AlignmentFlag.AlignRight if j else Qt.AlignmentFlag.AlignLeft)
-                )
-                item.setMinimumHeight(24)
-                item.setContentsMargins(5, 0, 5, 0)
-                item.setToolTip(info)
-                grid.addWidget(item, n, j)
-                self.values[name].append(item)
-        self.readout = note("", 13, INK)
-        self.readout.setStyleSheet(
-            "font-size:13px;color:#dad6ff;background:#272741;border-radius:9px;padding:9px"
-        )
-        results.addWidget(self.readout)
-        self.caution = note("", 12, FAINT)
-        results.addWidget(self.caution)
-        cfg = card(bottom, 15)
-        cfg.parentWidget().setFixedWidth(292)
-        cfg.setSpacing(10)
-        title(cfg, "Новый запуск", "settings", VIOLET)
+        rule(layout)
+        top = row(layout)
+        top.addWidget(label("Параметры запуска", 15, INK, True))
+        top.addStretch()
         self.presets = QButtonGroup(page)
-        line = row(cfg, 6)
         for i, name in enumerate(("Быстрый", "30 серий")):
             b = button(
                 name, lambda checked=False, i=i: self.configure((Plan(), ARCHIVE)[i])
             )
             b.setCheckable(True)
             self.presets.addButton(b, i)
-            line.addWidget(b, 1)
+            top.addWidget(b)
+        self.params = QGridLayout()
+        self.params.setHorizontalSpacing(12)
+        self.params.setVerticalSpacing(5)
+        layout.addLayout(self.params)
         self.inputs = []
-        grid = QGridLayout()
-        grid.setVerticalSpacing(5)
-        grid.setHorizontalSpacing(9)
-        cfg.addLayout(grid)
         for j, (name, lo, hi, hint) in enumerate(
             [
+                ("Первая серия", 0, 10**9, "Начальное число генератора (seed)."),
                 (
-                    "Первый seed",
-                    0,
-                    10**9,
-                    "Начальный номер для генерации класса и тестов.",
-                ),
-                (
-                    "Серии",
+                    "Число серий",
                     1,
                     100,
-                    "Число независимых классов с последовательными seed.",
+                    "Число независимых пар. Номера серий идут подряд.",
                 ),
-                ("Эпизоды", 1, 5000, "Контрольная точка после обучения в D и E."),
-                ("Тесты", 1, 50, "Число тестов на каждый режим, серию и точку."),
+                ("Эпизоды", 1, 5000, "Число эпизодов обучения для каждого режима."),
+                (
+                    "Тесты",
+                    1,
+                    50,
+                    "Число тестов на условие в каждой серии и точке обучения.",
+                ),
             ]
         ):
             field = spin(lo, hi, lo)
+            field.setMinimumWidth(142 if j == 0 else 86)
             field.setAccessibleName(name)
             field.setToolTip(hint)
             field.valueChanged.connect(self.update_preset)
-            grid.addWidget(label(name, 12, FAINT), 2 * (j // 2), j % 2)
-            grid.addWidget(field, 2 * (j // 2) + 1, j % 2)
+            caption = label(name, 13, FAINT)
+            caption.setToolTip(hint)
+            self.params.addWidget(caption, 0, j)
+            self.params.addWidget(field, 1, j)
+            self.params.setColumnStretch(j, 1)
             self.inputs.append(field)
         self.launch = button("Запустить", self.start, True)
-        cfg.addWidget(self.launch)
+        self.params.addWidget(self.launch, 1, 4)
+        self.launch.setMinimumWidth(118)
+        self.status = label("", 13, FAINT)
+        self.status.setMinimumWidth(1)
         self.progress = QProgressBar()
-        self.progress.setFixedHeight(6)
+        self.progress.setFixedHeight(5)
         self.progress.setAccessibleName("Выполнено")
         self.progress.setTextVisible(False)
         self.progress.hide()
-        cfg.addWidget(self.progress)
-        self.status = note("", 12, FAINT)
-        cfg.addWidget(self.status)
-        cfg.addStretch()
-        self.last_run = None
+        layout.addWidget(self.progress)
+        self.status.hide()
+        layout.addWidget(self.status)
+        rule(layout)
+        heading = row(layout)
+        self.source = label("", 15, INK, True)
+        self.source.setMinimumWidth(1)
+        self.source.setWordWrap(True)
+        heading.addWidget(self.source, 1)
         self.restore = button("Вернуть пример", self.toggle_archive)
-        self.restore.setIcon(icon("reset"))
-        cfg.addWidget(self.restore)
+        heading.addWidget(self.restore)
+        self.watch = button("Сравнить", self.show_replay)
+        self.watch.setIcon(icon("compare"))
+        self.watch.setToolTip("Воспроизвести первый тест первой пары в двух условиях.")
+        heading.addWidget(self.watch)
+        self.export = button("Сохранить CSV", self.download)
+        self.export.setIcon(icon("export"))
+        self.export.setToolTip("Средние по тестам для каждой серии, точки и условия.")
+        heading.addWidget(self.export)
+        self.sample = label("", 13, FAINT)
+        self.sample.setMinimumWidth(1)
+        self.sample.setWordWrap(True)
+        layout.addWidget(self.sample)
+        self.table = grid(["Показатель", "", "", "Разность"], len(METRICS))
+        self.table.setAccessibleName("Парное сравнение")
+        self.table.horizontalHeaderItem(3).setToolTip(
+            "Правое условие минус левое. Разность долей дана в процентных пунктах."
+        )
+        self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setMinimumSectionSize(32)
+        self.table.setMinimumHeight(270)
+        self.table.setMaximumHeight(420)
+        layout.addWidget(self.table, 1)
+        self.readout = note("", 13, FAINT)
+        layout.addWidget(self.readout)
+        layout.addStretch(0)
         self.configure(Plan())
         self.restore_archive()
+
+    def compact(self, small):
+        for j, name in enumerate(("До и после", "Преподаватели", "Замена стратегии")):
+            self.scenarios.button(j).setText(name if small else SCENARIOS[j][0])
+        self.table.horizontalHeader().setMinimumSectionSize(148 if small else 192)
+        self.small = small
+        if self.records:
+            self.headers()
+
+    def headers(self):
+        index = self.scenarios.checkedId()
+        left, right = SCENARIOS[index][-2:]
+        if self.small and index == 1:
+            left, right = "Фиксированная", "Взаимное"
+        self.table.horizontalHeaderItem(1).setText(left)
+        self.table.horizontalHeaderItem(2).setText(right)
+
+    def set_status(self, message):
+        self.status.setText(message)
+        self.status.setToolTip(message)
+        self.status.setVisible(bool(message))
 
     def configure(self, p):
         for field, v in zip(self.inputs, (p.seed, p.pairs, p.episodes, p.tests)):
@@ -316,11 +318,7 @@ class ExperimentPage(QObject):
         for i, choice in enumerate((Plan(), ARCHIVE)):
             self.presets.button(i).setChecked(p == choice)
         self.presets.setExclusive(True)
-        self.status.setText(
-            "Один запуск для трёх сравнений. Для вывода используйте несколько серий."
-            if p.pairs * (p.episodes + 3 * p.tests) < 1000
-            else "Большой расчёт займёт время. Можно переключать вкладки или остановить запуск."
-        )
+        self.set_status("")
 
     def toggle_archive(self):
         if self.origin == "Пример" and self.last_run:
@@ -335,7 +333,7 @@ class ExperimentPage(QObject):
         try:
             records = archive_records()
         except (OSError, ValueError, KeyError) as error:
-            self.status.setText(f"Пример недоступен. Запустите опыт. {error}")
+            self.set_status(f"Пример недоступен. Запустите опыт. {error}")
             self.refresh()
             return
         self.records = records
@@ -346,58 +344,58 @@ class ExperimentPage(QObject):
 
     def refresh(self):
         index = self.scenarios.checkedId()
-        _, question, description, left, right = SCENARIOS[index]
-        self.question.setText(question)
-        self.description.setText(description)
-        self.headers[1].setText(left)
-        self.headers[2].setText(right)
+        description = SCENARIOS[index][1]
         self.restore.setEnabled(bool(self.last_run) and self.worker is None)
         self.restore.setText(
             "Вернуть расчёт"
             if self.origin == "Пример" and self.last_run
             else "Вернуть пример"
         )
+        self.restore.setVisible(bool(self.last_run))
         self.export.setEnabled(bool(self.records) and self.worker is None)
         self.watch.setEnabled(bool(self.records) and self.worker is None)
         if not self.records:
             return
-        self.source.setText(f"{self.origin}   /   {self.plan.caption()}")
-        self.source.setToolTip(
-            "Средние по сериям из data/holdout.csv"
-            if self.origin == "Пример"
-            else "Средние по завершённым сериям текущего расчёта"
-        )
+        origin = "Архив" if self.origin == "Пример" else "Расчёт"
+        n = self.plan.pairs
+        if n == 1:
+            heading = "Одна серия, демонстрация"
+        else:
+            unit = "серии" if n % 10 == 1 and n % 100 != 11 else "сериям"
+            heading = f"{origin}. Среднее по {n} {unit}"
+        self.source.setText(heading)
+        self.source.setToolTip(description)
+        self.sample.setText(self.plan.caption(index))
+        self.sample.setToolTip(description)
+        self.headers()
+        for j in (1, 2):
+            self.table.horizontalHeaderItem(j).setToolTip(description)
         rows = compare(self.records, self.plan.episodes, index)
-        highlight = ("phone_pct", "reward", "reward")[index]
-        for metric, values in rows.items():
-            items = self.values[metric]
-            for j, item in enumerate(items):
-                color = (INK, VIOLET, MINT, INK)[j]
-                item.setStyleSheet(
-                    f"font-size:14px;color:{color};font-weight:{700 if j == 3 or metric == highlight else 400};"
-                    + (
-                        "background:#263449;border-radius:5px"
-                        if metric == highlight
+        for i, (metric, caption, info) in enumerate(METRICS):
+            highlight = metric == ("phone_pct" if index == 0 else "reward")
+            for j in range(4):
+                if not j:
+                    item = cell(caption, INK, LEFT)
+                else:
+                    suffix = (
+                        (" п. п." if j == 3 else " %")
+                        if metric.endswith("_pct")
                         else ""
                     )
-                )
-                if j:
-                    suffix = (
-                        (" п.п." if j == 3 else "%") if metric.endswith("_pct") else ""
+                    item = cell(
+                        fmt(rows[metric][j - 1], 3, j == 3) + suffix,
+                        MINT if highlight and j == 3 else INK,
                     )
-                    item.setText(
-                        fmt(values[j - 1], 3 if metric == "reward" else 2, j == 3)
-                        + suffix
-                    )
-        if index == 0:
-            text = f"Изменение доли ответов с телефоном {fmt(rows['phone_pct'][2], 2, True)} п.п., среднего балла {fmt(rows['score'][2], 2, True)}."
-        else:
-            text = f"Разница наград  {fmt(rows['reward'][2], 3, True)}. Вклад поимок  {fmt(rows['hits'][2], 3, True)}, вклад пропусков  {fmt(-MISS_COST * rows['missed'][2], 3, True)}."
-        self.readout.setText(text)
-        self.caution.setText(
-            "Одна серия — пример. Разница = справа минус слева. Для вывода нужны разные seed."
-            if self.plan.pairs == 1
-            else f"Синтетические данные, серий {self.plan.pairs}. Разница = справа минус слева, для долей — в процентных пунктах."
+                item.setToolTip(info)
+                self.table.setItem(i, j, item)
+        self.readout.setText(
+            "Разность рассчитана по одной паре. Для статистического вывода нужны независимые серии."
+            if n == 1
+            else (
+                "Разность после обучения и до него."
+                if index == 0
+                else f"Вклад обнаружений   {fmt(rows['hits'][2], 3, True)}      Вклад пропусков   {fmt(-MISS_COST * rows['missed'][2], 3, True)}"
+            )
         )
 
     def start(self):
@@ -405,12 +403,14 @@ class ExperimentPage(QObject):
             self.cancelled = True
             self.worker.requestInterruption()
             self.launch.setEnabled(False)
-            self.status.setText("Останавливаем…")
+            self.set_status("Останавливаем…")
             return
         self.execute(Run(self.selected()))
 
     def execute(self, worker):
         self.worker = worker
+        for b in self.scenarios.buttons():
+            b.setEnabled(not worker.preview)
         self.cancelled = False
         for w in (
             self.inputs
@@ -421,7 +421,7 @@ class ExperimentPage(QObject):
         self.launch.setText("Остановить")
         self.progress.setValue(0)
         self.progress.show()
-        self.status.setText(
+        self.set_status(
             "Обучаем первую пару для показа…" if worker.preview else "Готовим классы…"
         )
         worker.progress.connect(self.report)
@@ -432,12 +432,14 @@ class ExperimentPage(QObject):
     def report(self, text, value):
         if self.worker and not self.cancelled:
             self.progress.setValue(value)
-            self.status.setText(text)
+            self.set_status(text)
 
     @Slot()
     def finished(self):
         worker = self.worker
         self.worker = None
+        for b in self.scenarios.buttons():
+            b.setEnabled(True)
         worker.deleteLater()
         self.launch.setText("Запустить")
         self.progress.hide()
@@ -447,22 +449,21 @@ class ExperimentPage(QObject):
         self.watch.setEnabled(bool(self.records))
         self.export.setEnabled(bool(self.records))
         if self.cancelled:
-            self.status.setText("Расчёт остановлен. Предыдущие результаты сохранены.")
+            self.set_status("Расчёт остановлен. На экране прежние результаты.")
         elif worker.error:
-            self.status.setText("Ошибка расчёта. " + worker.error)
+            self.set_status("Ошибка расчёта. " + worker.error)
         else:
             self.memories = worker.memories
             if worker.preview:
                 self.update_preset()
-                self.show_replay()
+                if self.page.isVisible():
+                    self.show_replay()
             else:
                 self.plan = worker.plan
                 self.records = worker.records
                 self.last_run = self.plan, self.records, self.memories
                 self.origin = "Расчёт"
-                self.status.setText(
-                    "Готово. Переключайте опыты или сохраните таблицу CSV."
-                )
+                self.set_status("")
                 self.refresh()
 
     def shutdown(self):
@@ -491,8 +492,6 @@ class ExperimentPage(QObject):
             return
         try:
             save(path, self.records, self.plan.tests, MISS_COST)
-            self.status.setText(
-                "CSV сохранён. Каждая строка — среднее по тестам одного условия и серии."
-            )
+            self.set_status("CSV сохранён.")
         except OSError as error:
             QMessageBox.warning(self.page, "Не удалось сохранить CSV", str(error))

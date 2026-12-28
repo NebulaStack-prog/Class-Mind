@@ -22,38 +22,48 @@ class DesktopTests(unittest.TestCase):
 
     def test_training_and_modes(self):
         w = self.w
-        w.group.button(1).click()
-        self.assertTrue(w.table.isRowHidden(0))
-        w.options.click()
-        w.more.click()
-        self.assertFalse(w.table.isRowHidden(0))
-        w.seed.setValue(42)
-        self.assertFalse(w.train.isEnabled())
-        w.reset_btn.click()
-        w.episodes.setValue(6)
-        w.train.click()
-        w.train_batch()
-        self.assertEqual(len(w.chart.lines), 2)
-        w.train.click()
-        self.assertEqual(w.study.episodes, 2)
+        w.group.button(2).click()
+        t = w.training
+        self.assertTrue(t.table.isRowHidden(0))
+        t.options.click()
+        t.more.click()
+        self.assertFalse(t.table.isRowHidden(0))
+        t.seed.setValue(42)
+        self.assertFalse(t.train.isEnabled())
+        t.reset_btn.click()
+        t.episodes.setValue(6)
+        t.train.click()
+        for _ in range(10):
+            t.advance()
+        self.assertEqual(len(t.chart.lines), 2)
+        t.train.click()
+        t.advance()
+        self.assertEqual(t.study.episodes, 2)
         w.mode.setCurrentIndex(0)
-        w.more.click()
-        self.assertEqual(w.room.mode, 3)
-        w.options.click()
+        t.more.click()
+        self.assertEqual(w.classroom.room.mode, 3)
+        t.options.click()
+        t.episodes.setValue(1)
+        t.train.click()
+        while t.timer.isActive():
+            t.advance()
+        self.assertEqual(t.study.episodes, 3)
+        self.assertEqual(t.rows, t.study.evaluate(20))
 
     def test_navigation(self):
         w = self.w
+        c = w.classroom
         w.group.button(0).click()
-        w.replay.click()
-        w.step.click()
-        self.assertEqual(w.room.time, 1)
-        w.play.click()
-        self.assertTrue(w.timer.isActive())
-        w.group.button(2).click()
-        self.assertFalse(w.timer.isActive())
-        w.people.cellClicked.emit(5, 1)
-        self.assertEqual(w.student.currentIndex(), 5)
-        self.assertEqual(w.history.rowCount(), 1)
+        c.replay.click()
+        c.step.click()
+        self.assertEqual(c.room.time, 1)
+        c.play.click()
+        self.assertTrue(c.timer.isActive())
+        w.group.button(1).click()
+        self.assertFalse(c.timer.isActive())
+        c.people.cellClicked.emit(5, 1)
+        self.assertEqual(c.student.currentIndex(), 5)
+        self.assertEqual(c.history.rowCount(), 1)
         self.assertEqual(w.tabs.currentIndex(), 0)
 
     def test_browser_lab_is_independent(self):
@@ -61,12 +71,64 @@ class DesktopTests(unittest.TestCase):
         from urllib.request import urlopen
 
         with patch("main.webbrowser.open", return_value=True) as launch:
-            original = self.w.study
-            self.w.research_btn.click()
+            original = self.w.training.study
+            self.w.training.research_btn.click()
             url = self.w.lab_server.url
             launch.assert_called_once_with(url)
             with urlopen(url, timeout=5) as response:
                 self.assertIn(b'"live": true', response.read())
-            self.w.research_btn.click()
+            self.w.training.research_btn.click()
             self.assertEqual(self.w.lab_server.url, url)
-            self.assertIs(self.w.study, original)
+            self.assertIs(self.w.training.study, original)
+
+    def test_playback_restart_and_disclosures(self):
+        w = self.w
+        c = w.classroom
+        w.group.button(0).click()
+        c.replay.click()
+        for i, ms in enumerate((1500, 750, 300, 75)):
+            c.speed.setCurrentIndex(i)
+            self.assertEqual(c.timer.interval(), ms)
+        c.play.click()
+        c.tick()
+        c.play.click()
+        self.assertFalse(c.timer.isActive())
+        c.play.click()
+        self.assertTrue(c.timer.isActive())
+        c.step.click()
+        self.assertFalse(c.timer.isActive())
+        self.assertEqual(c.room.time, 2)
+        for button, detail in [
+            (c.teacher_button, c.teacher_detail),
+            (c.pupil_button, c.q_values),
+        ]:
+            button.click()
+            self.assertTrue(detail.isVisible())
+            button.click()
+            self.assertTrue(detail.isHidden())
+        first = c.room.history.copy()
+        c.replay.click()
+        self.assertEqual(c.room.time, 0)
+        c.step.click()
+        c.step.click()
+        self.assertEqual(c.room.history, first)
+
+    def test_complete_cycle_on_interruption(self):
+        from model import Study
+
+        w = self.w
+        t = w.training
+        w.group.button(2).click()
+        t.reset_btn.click()
+        t.episodes.setValue(20)
+        t.train.click()
+        t.advance()
+        t.train.click()
+        while t.running:
+            t.advance()
+        reference = Study(t.study.seed, t.study.variant)
+        reference.train(1)
+        self.assertEqual(t.study.curves, reference.curves)
+        self.assertEqual(t.study.episodes, 1)
+        self.assertTrue(w.mode.isEnabled())
+        self.assertTrue(w.group.button(0).isEnabled())

@@ -1,6 +1,7 @@
 import unittest
 from copy import deepcopy
-from model import Room, Study, Prediction, SIZE, QUESTIONS, update
+
+from model import QUESTIONS, SIZE, Prediction, Room, Study, update
 
 
 class Tests(unittest.TestCase):
@@ -48,7 +49,7 @@ class Tests(unittest.TestCase):
             r = Room(variant=v)
             self.assertEqual(len(r.observe(0)), 4 + (v & 1))
             self.assertEqual(r.prediction.strategy >= 0, bool(v & 2))
-            r.respond = lambda i, state: r.time % 2 if r.time < 2 else 1
+            r.respond = lambda i, state, room=r: room.time % 2 if room.time < 2 else 1
             r.step()
             r.step()
             self.assertEqual(r.metrics()[10], 1)

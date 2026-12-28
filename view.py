@@ -1,10 +1,22 @@
 """Vector classroom and training curve. No external images or fonts."""
 
 import math
-from model import DIFFICULTY
-from PySide6.QtCore import Qt, QRectF, QPointF, Signal
-from PySide6.QtGui import QPainter, QPen, QFont, QColor
+import random
+import time
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+)
 from PySide6.QtWidgets import QWidget
+
+from model import DIFFICULTY
 
 MINT = "#61e1c0"
 GOLD = "#ffb56a"
@@ -22,7 +34,7 @@ def rect(p, x, y, w, h, fill, r=6, stroke=None):
 
 
 def text(p, x, y, w, h, caption, color=INK, size=12, bold=False):
-    f = QFont("Segoe UI")
+    f = QFont()
     f.setBold(bold)
     f.setPixelSize(size)
     p.setFont(f)
@@ -30,13 +42,8 @@ def text(p, x, y, w, h, caption, color=INK, size=12, bold=False):
     p.drawText(QRectF(x, y, w, h), CENTER, str(caption))
 
 
-from PySide6.QtGui import QPolygonF, QPixmap, QPainterPath
-from PySide6.QtCore import QTimer
-
 DESKS = [(94 + 106 * (j % 3), 94 + 77 * (j // 3)) for j in range(9)]
 SEATS = [(x + d, y) for x, y in DESKS for d in (-20, 20)]
-import random
-import time
 
 EDGE = "#241f25"
 
@@ -305,7 +312,7 @@ class Classroom(QWidget):
                 132,
                 22,
                 (
-                    f"{DIFFICULTY[r.difficulty] if r.difficulty is not None else 'Вопрос'}   {r.time+1} / 100"
+                    f"{DIFFICULTY[r.difficulty] if r.difficulty is not None else 'Вопрос'}   {r.time + 1} / 100"
                     if pred
                     else "Тест завершён"
                 ),
@@ -374,7 +381,7 @@ class Classroom(QWidget):
                         v + 19,
                         18,
                         11,
-                        f"{i+1:02}",
+                        f"{i + 1:02}",
                         EDGE if target == i else "#fff2db",
                         7,
                         True,
@@ -394,36 +401,41 @@ class Chart(QWidget):
     def paintEvent(self, e):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            w, h = self.width() - 55, self.height() - 40
-            rect(p, 0, 0, self.width(), self.height(), "#191d2d", 12)
+            w, h = self.width() - 80, self.height() - 59
+            left, top = 60, 12
+            p.save()
+            p.translate(0, h + top)
+            p.rotate(-90)
+            text(p, 0, 0, h, 18, "Балл / %", FAINT, 12)
+            p.restore()
             for v in (0, 25, 50, 75, 100):
-                y = 13 + h * (1 - v / 100)
-                text(p, 2, y - 9, 33, 18, v, FAINT, 11)
-                p.setPen(QPen(QColor("#30364e"), 1))
-                p.drawLine(QPointF(40, y), QPointF(40 + w, y))
-            if len(self.lines) < 2:
-                text(
-                    p,
-                    0,
-                    0,
-                    self.width(),
-                    self.height(),
-                    (
-                        "Для графика нужно два эпизода"
-                        if self.lines
-                        else "Нажмите «Обучить», чтобы увидеть динамику"
-                    ),
-                    INK,
-                    15,
-                )
+                y = top + h * (1 - v / 100)
+                text(p, 22, y - 9, 33, 18, v, FAINT, 12)
+                p.setPen(QPen(QColor("#323d4d"), 1))
+                p.drawLine(QPointF(left, y), QPointF(left + w, y))
+            n = len(self.lines)
+            text(p, left, h + top + 23, w, 20, "Эпизод", FAINT, 12)
+            if not n:
+                text(p, left, top + h / 2 - 9, w, 18, "Нет данных обучения", FAINT, 13)
                 return
-            for j, color in enumerate((MINT, RED, BLUE)[: len(self.lines[0])]):
+            ticks = min(n, max(2, min(9, w // 100)))
+            for j in range(ticks):
+                i = round(j * (n - 1) / max(1, ticks - 1))
+                x = left + w * i / max(1, n - 1)
+                text(p, x - 22, top + h + 3, 44, 18, i + 1, FAINT, 12)
+            # Bound redraw work for long runs, retaining the last point.
+            stride = max(1, math.ceil(n / w))
+            indices = [*range(0, n - 1, stride), n - 1]
+            for j, color in enumerate((MINT, RED, BLUE)):
                 p.setPen(QPen(QColor(color), 2))
                 points = [
                     QPointF(
-                        40 + w * i / (len(self.lines) - 1), 13 + h * (1 - a[j] / 100)
+                        left + w * i / max(1, n - 1),
+                        top + h * (1 - self.lines[i][j] / 100),
                     )
-                    for i, a in enumerate(self.lines)
+                    for i in indices
                 ]
-                p.drawPolyline(points)
-            text(p, 30, h + 15, w, 21, f"Эпизоды  1 – {len(self.lines)}", FAINT, 12)
+                if n == 1:
+                    p.drawEllipse(points[0], 2, 2)
+                else:
+                    p.drawPolyline(points)

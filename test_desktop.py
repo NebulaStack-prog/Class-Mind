@@ -35,17 +35,26 @@ class ResearchDesktopTests(unittest.TestCase):
         self.assertIsNone(self.w.experiments.worker)
 
     def test_formula_examples(self):
+        from PySide6.QtCore import Qt
+
         from model import TEACHER_ALPHA, TEACHER_GAMMA
         from research import discounted_return
 
         w = self.w
-        original = deepcopy(w.room.memory)
+        original = deepcopy(w.classroom.room.memory)
         w.group.button(4).click()
         f = w.formulas
         for i in range(7):
             f.topics.button(i).click()
             self.app.processEvents()
-            self.assertTrue(f.equation.svg.isValid())
+            self.assertTrue(f.equation.text())
+            self.assertTrue(
+                f.equation.textInteractionFlags()
+                & Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            f.more.click()
+            self.assertTrue(f.more.isChecked())
+            f.more.click()
             self.assertTrue(f.equation.accessibleName())
             self.assertTrue(f.answer.text())
             if i == 0:
@@ -82,7 +91,9 @@ class ResearchDesktopTests(unittest.TestCase):
                 self.assertEqual(f.result, 1)
             else:
                 self.assertAlmostEqual(f.result, discounted_return([1, -0.1, 0.85]))
-        self.assertEqual(w.room.memory, original)
+            f.reset.click()
+            self.assertFalse(f.more.isChecked())
+        self.assertEqual(w.classroom.room.memory, original)
 
     def test_sample_numbers(self):
         from experiments import ARCHIVE, archive_records, compare
@@ -106,7 +117,7 @@ class ResearchDesktopTests(unittest.TestCase):
         from research import checkpoints
 
         w = self.w
-        demo = w.room
+        demo = w.classroom.room
         w.group.button(3).click()
         e = w.experiments
         plan = Plan(2030, 2, 3, 2)
@@ -119,7 +130,7 @@ class ResearchDesktopTests(unittest.TestCase):
         self.assertEqual(
             e.records, [(s, checkpoints(s, (0, 3), 2)) for s in (2030, 2031)]
         )
-        self.assertIs(demo, w.room)
+        self.assertIs(demo, w.classroom.room)
         with tempfile.TemporaryDirectory() as output:
             path = Path(output) / "серии.csv"
             with patch(
@@ -180,13 +191,123 @@ class ResearchDesktopTests(unittest.TestCase):
 
         w = self.w
         w.group.button(0).click()
-        w.replay.click()
-        w.student.setCurrentIndex(0)
-        self.assertIn("0,00", w.q_values.text())
+        w.classroom.replay.click()
+        w.classroom.student.setCurrentIndex(0)
+        self.assertIn("0,00", w.classroom.q_values.text())
         w.activateWindow()
         self.app.processEvents()
         QTest.keyClick(w, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
-        self.assertEqual(w.room.time, 1)
+        self.assertEqual(w.classroom.room.time, 1)
         w.group.button(4).click()
         QTest.keyClick(w, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
-        self.assertEqual(w.room.time, 1)
+        self.assertEqual(w.classroom.room.time, 1)
+
+    def test_archive_table_and_replay(self):
+        from experiments import ARCHIVE, Plan
+        from model import Room
+        from research import evaluate
+
+        w = self.w
+        w.group.button(3).click()
+        e = w.experiments
+        e.restore_archive()
+        e.presets.button(1).click()
+        self.assertEqual(e.selected(), ARCHIVE)
+        e.presets.button(0).click()
+        self.assertEqual(e.selected(), Plan())
+        for i, amount in enumerate(("−8,698", "+3,617", "+0,046")):
+            e.scenarios.button(i).click()
+            self.assertEqual(e.table.item(5, 3).text(), amount)
+            self.assertTrue(e.table.item(0, 3).text().endswith(" п. п."))
+            self.assertTrue(e.table.item(0, 1).text().endswith(" %"))
+            self.assertTrue(e.table.item(0, 0).toolTip())
+        e.watch.click()
+        self.wait()
+        r = e.replay
+        self.assertIsNotNone(r)
+        self.assertIs(r.rooms[0].memory, r.rooms[1].memory)
+        r.play.click()
+        self.assertTrue(r.clock.isActive())
+        r.play.click()
+        self.assertFalse(r.clock.isActive())
+        r.step.click()
+        r.restart.click()
+        self.assertEqual([room.time for room in r.rooms], [0, 0])
+        r.close_btn.click()
+        self.assertFalse(r.isVisible())
+        # Reconstruct the two frozen test populations for the first archived seed.
+        for mode, name in [(3, "D"), (4, "fixed_on_D")]:
+            stats = evaluate(Room(mode, ARCHIVE.seed, e.memories[0]), ARCHIVE.tests)
+            self.assertEqual(stats, tuple(e.records[0][1][300][name].values()))
+
+    def test_display_matches_all_archive_metrics(self):
+        import csv
+        from statistics import mean
+
+        from analysis import ROOT
+        from experiments import METRICS
+
+        with (ROOT / "data/holdout.csv").open(encoding="utf-8-sig") as file:
+            data = list(csv.DictReader(file, delimiter=";"))
+
+        def group(policy, step, metric):
+            return {
+                r["seed"]: float(r[metric])
+                for r in data
+                if r["policy"] == policy and r["train"] == step
+            }
+
+        e = self.w.experiments
+        e.restore_archive()
+        for i, (policy, step) in enumerate(
+            [("D", "0"), ("E", "300"), ("fixed_on_D", "300")]
+        ):
+            e.scenarios.button(i).click()
+            for row, (metric, *_) in enumerate(METRICS):
+                lhs, rhs = group(policy, step, metric), group("D", "300", metric)
+                expected = [
+                    mean(lhs.values()),
+                    mean(rhs.values()),
+                    mean(rhs[s] - lhs[s] for s in lhs),
+                ]
+                for col, value in enumerate(expected, 1):
+                    raw = e.table.item(row, col).text().split()[0]
+                    self.assertAlmostEqual(
+                        float(raw.replace("−", "-").replace(",", ".")),
+                        value,
+                        delta=0.0005000001,
+                    )
+
+    def test_sizes_and_keyboard(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        w = self.w
+        w.activateWindow()
+        self.app.processEvents()
+        for width, height in (
+            (1366, 768),
+            (1920, 1080),
+            (1280, 720),
+            (1024, 768),
+            (683, 512),
+        ):
+            w.resize(width, height)
+            for i in range(5):
+                if width == 1366:
+                    QTest.keyClick(w, Qt.Key.Key_1 + i, Qt.KeyboardModifier.AltModifier)
+                    QTest.qWait(120)
+                else:
+                    w.group.button(i).click()
+                for _ in range(3):
+                    self.app.processEvents()
+                self.assertEqual(w.tabs.currentIndex(), i)
+                self.assertEqual(w.width(), width)
+                self.assertEqual(
+                    w.tabs.currentWidget().horizontalScrollBar().maximum(), 0
+                )
+                if width >= 1024 and i == 2:
+                    self.assertEqual(
+                        w.training.table.horizontalScrollBar().maximum(), 0
+                    )
+        w.resize(1280, 720)
