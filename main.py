@@ -5,31 +5,30 @@ import threading
 import webbrowser
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMessageBox,
     QProgressBar,
-    QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSpinBox,
     QStackedWidget,
     QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from model import ACTIONS, SIZE, STRATEGIES, VARIANTS, Study, average
+from experiments import ExperimentPage
+from formulas import FormulaPage
+from model import ACTIONS, SIZE, STRATEGIES, Study, average
 from theme import STYLE, icon
 from view import BLUE, FAINT, GOLD, INK, MINT, RED, Chart, Classroom
+from widgets import VIOLET, button, card, cell, combo, fmt, label, row, spin, tag, title
 
 NAMES = [
     "По правилам",
@@ -40,93 +39,6 @@ NAMES = [
 ]
 
 
-def card(parent, margin=16):
-    frame = QFrame()
-    frame.setObjectName("card")
-    parent.addWidget(frame)
-    layout = QVBoxLayout(frame)
-    layout.setContentsMargins(margin, margin, margin, margin)
-    layout.setSpacing(10)
-    return layout
-
-
-def row(parent, space=10):
-    layout = QHBoxLayout()
-    layout.setSpacing(space)
-    parent.addLayout(layout)
-    return layout
-
-
-def title(parent, name, key, color=MINT):
-    line = row(parent, 8)
-    mark = QLabel()
-    mark.setPixmap(icon(key, color).pixmap(19, 19))
-    line.addWidget(mark)
-    line.addWidget(label(name, 16, INK, True))
-    line.addStretch()
-    return line
-
-
-def tag(line, text, color):
-    line.addWidget(
-        label(f'<span style="color:{color}">●</span> &nbsp;{text}', 12, "#c0cde0")
-    )
-
-
-def cell(text, color=INK):
-    item = QTableWidgetItem(str(text))
-    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-    item.setForeground(QColor(color))
-    return item
-
-
-def label(s, size=14, color=INK, bold=False):
-    a = QLabel(s)
-    a.setStyleSheet(
-        f"font-size:{size}px;color:{color};font-weight:{700 if bold else 400}"
-    )
-    return a
-
-
-def button(name, fn, primary=False):
-    b = QPushButton(name)
-    if primary:
-        b.setObjectName("go")
-    b.setCursor(Qt.CursorShape.PointingHandCursor)
-    b.clicked.connect(fn)
-    return b
-
-
-def spin(lo, hi, val):
-    a = QSpinBox()
-    a.setRange(lo, hi)
-    a.setValue(val)
-    return a
-
-
-class Dropdown(QComboBox):
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        with QPainter(self) as p:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(FAINT), 1.6))
-            x, y = self.width() - 15, self.height() // 2
-            p.drawLine(x - 4, y - 2, x, y + 2)
-            p.drawLine(x, y + 2, x + 4, y - 2)
-
-    def wheelEvent(self, event):
-        if self.view().isVisible():
-            super().wheelEvent(event)
-        else:
-            event.ignore()
-
-
-def combo(items):
-    a = Dropdown()
-    a.addItems(items)
-    return a
-
-
 class App(QWidget):
     def __init__(self):
         super().__init__()
@@ -135,97 +47,181 @@ class App(QWidget):
         self.setWindowIcon(icon("mark", MINT))
         self.setStyleSheet(STYLE)
         self.resize(
-            min(1200, self.screen().availableGeometry().width() - 24),
-            min(834, self.screen().availableGeometry().height() - 48),
+            min(1392, self.screen().availableGeometry().width() - 24),
+            min(898, self.screen().availableGeometry().height() - 48),
         )
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.train_timer = QTimer(self)
         self.train_timer.timeout.connect(self.train_batch)
-        shell = QVBoxLayout(self)
+        shell = QHBoxLayout(self)
         shell.setContentsMargins(0, 0, 0, 0)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        shell.addWidget(scroll)
-        body = QWidget()
-        scroll.setWidget(body)
-        root = self.root = QVBoxLayout(body)
-        root.setContentsMargins(20, 14, 20, 18)
-        root.setSpacing(16)
-        top = row(root)
-        logo = self.logo = QLabel()
-        logo.setPixmap(icon("mark", MINT).pixmap(32, 32))
-        top.addWidget(logo)
-        top.addWidget(label("ClassMind", 23, INK, True))
-        top.addStretch()
-        self.tabs = QStackedWidget()
+        shell.setSpacing(0)
         nav = self.nav = QFrame()
         nav.setObjectName("nav")
-        top.addWidget(nav)
-        links = QHBoxLayout(nav)
-        links.setContentsMargins(4, 4, 4, 4)
-        links.setSpacing(3)
+        shell.addWidget(nav)
+        rail = QVBoxLayout(nav)
+        rail.setContentsMargins(11, 20, 11, 20)
+        rail.setSpacing(6)
+        logo = row(rail, 8)
+        logo.addStretch()
+        mark = QLabel()
+        mark.setPixmap(icon("mark", MINT).pixmap(32, 32))
+        mark.setToolTip("ClassMind 0.9")
+        logo.addWidget(mark)
+        self.brand = label("ClassMind", 20, INK, True)
+        logo.addWidget(self.brand)
+        logo.addStretch()
+        rail.addSpacing(19)
+        self.tabs = QStackedWidget()
+        self.pages = [
+            ("Аудитория", "class", "18 учеников  ·  100 вопросов"),
+            ("Обучение", "chart", "Сравнение на 20 тестах"),
+            ("Ученики", "people", "Выберите строку, чтобы увидеть ответы"),
+            ("Опыты", "lab", "Три сравнения на одних данных"),
+            ("Формулы", "formula", "Полная модель  ·  примеры с подстановкой"),
+        ]
+        for _ in self.pages:
+            self.tabs.addWidget(QWidget())
         self.group = QButtonGroup(self)
-        for i, (name, key) in enumerate(
-            [("Аудитория", "class"), ("Лаборатория", "lab"), ("Ученики", "people")]
-        ):
-            b = button(name, lambda _, i=i: self.tabs.setCurrentIndex(i))
+        self.captions = []
+        for key, i in enumerate((0, 2, 1, 3, 4), 1):
+            name, _, _ = self.pages[i]
+            if i in (0, 1):
+                if i == 1:
+                    rail.addSpacing(15)
+                caption = label(
+                    "  СИМУЛЯЦИЯ" if i == 0 else "  ИССЛЕДОВАНИЕ", 11, FAINT, True
+                )
+                caption.setFixedHeight(24)
+                rail.addWidget(caption)
+                self.captions.append(caption)
+            b = button(name, lambda checked=False, i=i: self.tabs.setCurrentIndex(i))
             b.setObjectName("tab")
             b.setAccessibleName(name)
-            b.setToolTip(name)
+            b.setToolTip(f"{name}   Alt+{key}")
+            b.setShortcut(QKeySequence(f"Alt+{key}"))
             b.setCheckable(True)
-            b.setIcon(icon(key))
-            b.setIconSize(QSize(18, 18))
-            links.addWidget(b)
+            b.setIconSize(QSize(20, 20))
+            rail.addWidget(b)
             self.group.addButton(b, i)
-            self.tabs.addWidget(QWidget())
-        self.group.button(0).setChecked(True)
+        rail.addStretch()
+        self.run_info = card(rail, 13)
+        self.run_info.setSpacing(6)
+        self.run_info.parentWidget().setObjectName("inset")
+        title(self.run_info, "Аудитория", "pulse", MINT)
+        self.memory_label = label("", 13, INK, True)
+        self.seed_label = label("", 12, FAINT)
+        self.run_info.addWidget(self.memory_label)
+        self.run_info.addWidget(self.seed_label)
+        rail.addSpacing(5)
+        self.version = label("  ClassMind   /   0.9", 12, FAINT)
+        rail.addWidget(self.version)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        shell.addWidget(self.scroll, 1)
+        body = QWidget()
+        self.scroll.setWidget(body)
+        root = self.root = QVBoxLayout(body)
+        top = row(root, 12)
+        self.heading = label("", 25, INK, True)
+        top.addWidget(self.heading)
+        self.subtitle = label("", 13, FAINT)
+        top.addWidget(self.subtitle)
         top.addStretch()
-        self.mode = combo(NAMES)
-        self.mode.setFixedWidth(224)
+        self.mode = combo([f"{chr(65 + i)}  ·  {n}" for i, n in enumerate(NAMES)])
+        self.mode.setMinimumWidth(237)
         self.mode.setAccessibleName("Режим эксперимента")
         self.mode.setCurrentIndex(3)
         self.mode.setToolTip(
             "Смена режима начинает показ заново. Обучение сохраняется."
         )
         top.addWidget(self.mode)
+        self.indicator = label("", 12, MINT, True)
+        top.addWidget(self.indicator)
         root.addWidget(self.tabs, 1)
         self.build_room()
         self.build_lab()
         self.build_people()
+        self.experiments = ExperimentPage(self.tabs.widget(3))
+        self.formulas = FormulaPage(self.tabs.widget(4))
+        self.room_keys = []
+        for key, b in [
+            ("Ctrl+Return", self.play),
+            ("Ctrl+Right", self.step),
+            ("Ctrl+R", self.replay),
+        ]:
+            shortcut = QShortcut(QKeySequence(key), self)
+            self.room_keys.append(shortcut)
+            shortcut.activated.connect(b.click)
+        self.play.setToolTip("Пуск или пауза   Ctrl+Enter")
+        self.step.setToolTip("Один вопрос   Ctrl+→")
+        self.replay.setToolTip("Начать ту же контрольную заново   Ctrl+R")
         self.mode.currentIndexChanged.connect(self.restart)
         self.tabs.currentChanged.connect(self.switch_tab)
         self.variant.currentIndexChanged.connect(self.pending)
         self.seed.valueChanged.connect(self.pending)
         self.new()
         self.more_modes(False)
-        self.fit_pages()
+        self.switch_tab()
 
     def fit_pages(self):
-        for i in range(3):
+        for i in range(self.tabs.count()):
+            active = i == self.tabs.currentIndex()
             policy = (
-                QSizePolicy.Policy.Preferred
-                if i == self.tabs.currentIndex()
-                else QSizePolicy.Policy.Ignored
+                QSizePolicy.Policy.Preferred if active else QSizePolicy.Policy.Ignored
             )
             self.tabs.widget(i).setSizePolicy(policy, policy)
+            self.group.button(i).setIcon(
+                icon(self.pages[i][1], VIOLET if active else FAINT)
+            )
+        i = self.tabs.currentIndex()
+        self.heading.setText(self.pages[i][0])
+        self.subtitle.setText(self.pages[i][2])
+        self.mode.setVisible(i < 3)
+        for shortcut in self.room_keys:
+            shortcut.setEnabled(i == 0)
+        self.indicator.setVisible(i >= 3)
+        self.indicator.setText(
+            "Независимые серии" if i == 3 else "Интерактивный расчёт"
+        )
+        self.scroll.verticalScrollBar().setValue(0)
+        self.scroll.horizontalScrollBar().setValue(0)
+        self.tabs.updateGeometry()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        compact = self.width() < 960
-        self.root.setContentsMargins(*((8, 8, 8, 8) if compact else (20, 14, 20, 18)))
-        self.root.setSpacing(8 if compact else 16)
+        mini = self.width() < 1160
+        compact = self.width() < 1010 or self.height() < 710
+        gap = 10 if compact else 18
+        self.root.setContentsMargins(gap, gap, gap, gap)
+        self.root.setSpacing(gap)
+        self.nav.setFixedWidth(64 if self.width() < 980 else 112 if mini else 196)
+        for w in [
+            self.brand,
+            self.run_info.parentWidget(),
+            self.version,
+            *self.captions,
+        ]:
+            w.setVisible(not mini)
         for b in self.group.buttons():
-            b.setText("" if compact else b.accessibleName())
-            b.setFixedWidth(
-                54
-                if compact
-                else b.fontMetrics().horizontalAdvance(b.accessibleName()) + 68
-            )
-        self.nav.setFixedWidth(sum(b.width() for b in self.group.buttons()) + 14)
-        self.nav.layout().activate()
-        self.sidebar.setFixedWidth(300 if compact else 328)
-        self.legend.setSpacing(6 if compact else 16)
+            icons_only = self.width() < 980
+            if b.property("mini") != mini or b.property("iconsOnly") != icons_only:
+                b.setProperty("iconsOnly", icons_only)
+                b.setProperty("mini", mini)
+                shortcut = b.shortcut()
+                b.setText(
+                    "" if icons_only else ("" if mini else "  ") + b.accessibleName()
+                )
+                b.setIconSize(QSize(0, 0) if mini and not icons_only else QSize(20, 20))
+                b.setShortcut(shortcut)
+                b.style().unpolish(b)
+                b.style().polish(b)
+        self.subtitle.setVisible(self.width() >= 1010)
+        self.sidebar.setFixedWidth(
+            300 if self.width() < 1010 else 346 if self.width() > 1320 else 320
+        )
+        self.legend.setSpacing(7 if compact else 13)
         self.legend.itemAt(1).widget().setText(
             '<span style="color:#8ab7ff">●</span> '
             + ("Сам" if compact else "Самостоятельно")
@@ -237,6 +233,13 @@ class App(QWidget):
         for b in (self.replay, self.step):
             b.setIconSize(QSize(0, 0) if compact else QSize(16, 16))
         self.step.setText("Шаг" if compact else "Один вопрос")
+
+    def sync_info(self):
+        self.memory_label.setText(f"Эпизодов   {self.study.episodes}")
+        self.seed_label.setText(
+            f"Seed  {self.study.seed}   ·   "
+            + ("Исходная", "Ученики", "Учитель", "Полная")[self.study.variant]
+        )
 
     def build_room(self):
         layout = QHBoxLayout(self.tabs.widget(0))
@@ -312,7 +315,7 @@ class App(QWidget):
         teacher.addWidget(self.prob)
         self.latest = label("", 12, FAINT)
         self.latest.setMinimumHeight(36)
-        self.latest.setWordWrap(True)
+        self.latest.setMinimumWidth(1)
         teacher.addWidget(self.latest)
         pupil = card(col)
         col.setStretch(2, 1)
@@ -320,12 +323,17 @@ class App(QWidget):
         self.state = label("", 12, MINT, True)
         line.addWidget(self.state)
         self.student = combo(
-            [f"Ученик {i+1:02}   ·   парта {i//2+1}" for i in range(SIZE)]
+            [f"Ученик {i + 1:02}   ·   парта {i // 2 + 1}" for i in range(SIZE)]
         )
         self.student.setAccessibleName("Выбор ученика")
         pupil.addWidget(self.student)
         self.details = label("", 13, INK)
         pupil.addWidget(self.details)
+        self.q_values = label("", 13, VIOLET, True)
+        self.q_values.setToolTip(
+            "Оценки ученика для следующего ответа. При равенстве Q выбор случаен. В показе память не меняется."
+        )
+        pupil.addWidget(self.q_values)
         self.history = self.grid(["№", "Ответ", "Балл"], 0)
         self.history.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Fixed
@@ -336,9 +344,13 @@ class App(QWidget):
         )
         self.history.setColumnWidth(2, 54)
         self.history.setAccessibleName("Последние ответы")
-        self.history.setMinimumHeight(68)
+        self.history.setMinimumHeight(75)
         pupil.addWidget(self.history, 1)
-        self.empty = label("Здесь появятся ответы ученика", 13, FAINT)
+        self.empty = label(
+            "Выберите ученика за партой.\nНажмите «Старт», чтобы увидеть ответы.",
+            12,
+            FAINT,
+        )
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         pupil.addWidget(self.empty, 1)
         self.board.picked.connect(self.student.setCurrentIndex)
@@ -352,6 +364,7 @@ class App(QWidget):
         line = row(settings)
         self.episodes = spin(1, 5000, 300)
         self.episodes.setAccessibleName("Эпизоды обучения")
+        self.episodes.setFixedWidth(102)
         self.train = button("Обучить", self.begin, True)
         self.train.setIcon(icon("lab", "#082a27"))
         self.progress = label("", 13, MINT, True)
@@ -373,11 +386,12 @@ class App(QWidget):
         settings.addWidget(self.extra)
         opts = QHBoxLayout(self.extra)
         opts.setContentsMargins(0, 0, 0, 0)
-        self.variant = combo(VARIANTS)
+        self.variant = combo(["Исходная", "Только ученики", "Только учитель", "Полная"])
         self.variant.setCurrentIndex(3)
         self.variant.setAccessibleName("Модель")
         self.seed = spin(0, 99999, 28)
         self.seed.setAccessibleName("Seed")
+        self.seed.setFixedWidth(110)
         self.reset_btn = button("Новая серия", self.new)
         self.reset_btn.setToolTip("Сбросить обучение и начать новую серию")
         self.more = button("Все режимы", self.more_modes)
@@ -395,7 +409,7 @@ class App(QWidget):
         self.extra.hide()
         graph = card(lab)
         lab.setStretch(1, 1)
-        line = title(graph, "Динамика обучения", "lab")
+        line = title(graph, "Среднее за 20 эпизодов", "chart")
         for t, c in [("Балл", MINT), ("Выбыло, %", RED), ("Поимки, %", BLUE)]:
             tag(line, t, c)
         self.chart = Chart()
@@ -409,11 +423,11 @@ class App(QWidget):
         line = title(comparison, "Сравнение", "class")
         self.caption = label("", 13, MINT, True)
         line.addWidget(self.caption)
-        self.research_btn = button("Исследование", self.open_research)
+        self.research_btn = button("Веб", self.open_research)
         self.research_btn.setToolTip(
             "Парный анализ в браузере. Независим от текущей демонстрации."
         )
-        line.addWidget(self.research_btn)
+        opts.addWidget(self.research_btn)
         self.table = self.grid(
             [
                 "Стратегия",
@@ -431,7 +445,8 @@ class App(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Fixed
         )
-        self.table.setColumnWidth(0, 185)
+        self.table.setColumnWidth(0, 205)
+        self.table.horizontalHeader().setMinimumSectionSize(77)
         for i, hint in enumerate(
             [
                 "Нажмите на строку, чтобы выбрать режим",
@@ -460,11 +475,14 @@ class App(QWidget):
                     target=self.lab_server.serve_forever, daemon=True
                 ).start()
             if not webbrowser.open(self.lab_server.url):
-                QMessageBox.information(self, "Откройте в браузере", self.lab_server.url)
+                QMessageBox.information(
+                    self, "Откройте в браузере", self.lab_server.url
+                )
         except (OSError, ValueError, webbrowser.Error) as error:
             QMessageBox.warning(self, "Не удалось открыть исследование", str(error))
 
     def closeEvent(self, event):
+        self.experiments.shutdown()
         if self.lab_server is not None:
             self.lab_server.shutdown()
             self.lab_server.server_close()
@@ -487,7 +505,7 @@ class App(QWidget):
             self.mode.model().item(i).setEnabled(enabled)
             self.mode.view().setRowHidden(i, not enabled)
             self.table.setRowHidden(i, not enabled)
-        self.more.setText("Только два режима" if enabled else "Все режимы")
+        self.more.setText("Только D и E" if enabled else "Все режимы")
         self.table.setFixedHeight(
             self.table.horizontalHeader().sizeHint().height()
             + (5 if enabled else 2) * self.table.verticalHeader().defaultSectionSize()
@@ -498,7 +516,7 @@ class App(QWidget):
         page = QVBoxLayout(self.tabs.widget(2))
         page.setContentsMargins(0, 0, 0, 0)
         box = card(page)
-        line = title(box, "Ученики", "people")
+        line = title(box, "Журнал класса", "people")
         self.summary = label("", 13, FAINT)
         line.addWidget(self.summary)
         self.people = self.grid(
@@ -521,6 +539,23 @@ class App(QWidget):
             10, QHeaderView.ResizeMode.Fixed
         )
         self.people.setColumnWidth(10, 126)
+        for j, hint in enumerate(
+            [
+                "Номер места в классе",
+                "Базовая вероятность верного ответа",
+                "Сигнал перед следующим вопросом",
+                "Сколько раз ученик менял действие",
+                "Сколько ответов дано",
+                "Самостоятельные ответы",
+                "Все попытки с телефоном",
+                "Сколько раз учитель выбрал ученика",
+                "Сколько попыток обнаружено",
+                "Текущий балл",
+                "Состояние ученика",
+            ]
+        ):
+            self.people.horizontalHeaderItem(j).setToolTip(hint)
+        self.people.horizontalHeader().setMinimumSectionSize(72)
         self.people.setToolTip("Выберите строку, чтобы посмотреть ответы ученика")
         box.addWidget(self.people)
         self.people.cellClicked.connect(self.pick)
@@ -545,7 +580,7 @@ class App(QWidget):
             or self.seed.value() != self.study.seed
         )
         self.train.setEnabled(not changed and self.study.episodes < 90000)
-        self.reset_btn.setText("Применить и сбросить" if changed else "Новая серия")
+        self.reset_btn.setText("Сбросить и начать" if changed else "Новая серия")
 
     def new(self):
         self.lines = [[] for _ in NAMES]
@@ -570,10 +605,10 @@ class App(QWidget):
         if self.rows:
             r = self.rows[m]
             self.audit.setText(
-                f"{NAMES[m]}     •     Охват {r[13]:.1f} из 18     •     Повторы {r[12]:.1f}%     •     Точность по классу {r[9]:.1f}%"
+                f"{NAMES[m]}     •     Охват {fmt(r[13], 1)} из 18     •     Повторы {fmt(r[12], 1)}%     •     Точность по классу {fmt(r[9], 1)}%"
             )
             self.audit.setToolTip(
-                f"Смены действий {r[10]:.2f} на ученика · максимум проверок {r[11]:.2f} · всегда сам {100-r[8]:.1f}%"
+                f"Смены действий {r[10]:.2f} на ученика · максимум проверок {r[11]:.2f} · всегда сам {100 - r[8]:.1f}%"
             )
             self.table.selectRow(m)
         else:
@@ -621,7 +656,11 @@ class App(QWidget):
         self.play.setText(
             "Пауза"
             if playing
-            else "Повторить" if r.done else "Продолжить" if r.time else "Старт"
+            else "Повторить"
+            if r.done
+            else "Продолжить"
+            if r.time
+            else "Старт"
         )
         self.play.setIcon(icon("pause" if playing else "play", "#082a27"))
         self.step.setEnabled(not r.done)
@@ -630,7 +669,7 @@ class App(QWidget):
         for w, value in zip(
             self.numbers,
             [
-                f"{r.metrics()[0]:.1f}",
+                fmt(r.metrics()[0], 1),
                 r.hits,
                 sum(s.status == "Удалён" for s in r.students),
             ],
@@ -638,19 +677,31 @@ class App(QWidget):
             w.setText(str(value))
         p = r.prediction
         self.strategy.setText(STRATEGIES[p.strategy] if p and p.strategy >= 0 else "")
+        if p and p.strategy >= 0 and r.teacher_rl:
+            values = r.memory.teacher.get(p.state, (0, 0, 0))
+            self.strategy.setToolTip(
+                "Q учителя перед проверкой"
+                + "".join(
+                    f"\n{name}  {fmt(v, 3)}" for name, v in zip(STRATEGIES, values)
+                )
+            )
+        else:
+            self.strategy.setToolTip("")
         self.target.setText(
-            f"Проверит ученика {p.target+1:02}" if p else "Проверки завершены"
+            f"Проверит ученика {p.target + 1:02}" if p else "Проверки завершены"
         )
         self.prob.setText(
             f"Вероятность телефона   {p.probability:.0%}"
             if p
-            else f"Награда учителя   {r.reward:+.2f}"
+            else f"Награда учителя   {fmt(r.reward, 2, True)}"
         )
-        self.prob.setToolTip(f"Прогноз – {ACTIONS[int(p.probability>.5)]}" if p else "")
+        self.prob.setToolTip(
+            f"Прогноз – {ACTIONS[int(p.probability > 0.5)]}" if p else ""
+        )
         if r.history:
             prev, hit, reward = r.history[-1]
             self.latest.setText(
-                f"№ {r.time}    Ученик {prev.target+1:02} · {ACTIONS[hit].lower()}\nПрогноз {'верный' if (prev.probability>.5)==bool(hit) else 'ошибочный'}   ·   награда {reward:+.2f}"
+                f"№ {r.time}    Ученик {prev.target + 1:02} · {ACTIONS[hit].lower()}\nПрогноз {'верный' if (prev.probability > 0.5) == bool(hit) else 'ошибочный'}   ·   награда {fmt(reward, 2, True)}"
             )
         else:
             self.latest.setText(
@@ -660,7 +711,7 @@ class App(QWidget):
         self.inspect()
         if self.tabs.currentIndex() == 2:
             self.summary.setText(
-                f"Проверено {sum(n>0 for n in r.attention)} из 18    ·    Повторов за три шага {r.repeats}"
+                f"Проверено {sum(n > 0 for n in r.attention)} из 18    ·    Повторов за три шага {r.repeats}"
             )
             for i, s in enumerate(r.students):
                 values = (
@@ -692,7 +743,9 @@ class App(QWidget):
                                 else (
                                     GOLD
                                     if j == 10 and s.warned
-                                    else MINT if j in (9, 10) else INK
+                                    else MINT
+                                    if j in (9, 10)
+                                    else INK
                                 )
                             ),
                         ),
@@ -706,11 +759,18 @@ class App(QWidget):
         warned = s.warned and s.status == "Пишет"
         self.state.setText("Предупреждение" if warned else s.status)
         self.state.setStyleSheet(
-            f"font-size:12px;color:{GOLD if warned else RED if s.status=='Удалён' else MINT}"
+            f"font-size:12px;color:{GOLD if warned else RED if s.status == 'Удалён' else MINT}"
         )
         self.details.setText(
             f"Баллы  {s.score}     Проверки  {s.checks}     Поимки  {s.caught}"
         )
+        if s.status != "Пишет":
+            self.q_values.setText("Ответы завершены")
+        elif self.room.student_rl:
+            q = self.room.memory.pupils[i].get(self.room.observe(i), (0, 0))
+            self.q_values.setText(f"Q    Сам  {fmt(q[0])}     Телефон  {fmt(q[1])}")
+        else:
+            self.q_values.setText("Фиксированное правило")
         c = self.room.confidence[i]
         self.details.setToolTip(
             f"База {s.skill:.0%} · смен действий {s.switches}"
@@ -739,7 +799,9 @@ class App(QWidget):
                                 else (
                                     BLUE
                                     if a == ACTIONS[0]
-                                    else RED if a == "Выбыл" else GOLD
+                                    else RED
+                                    if a == "Выбыл"
+                                    else GOLD
                                 )
                             )
                         ),
@@ -781,6 +843,7 @@ class App(QWidget):
             while len(line) < len(curve):
                 end = len(line) + 1
                 line.append(average(curve[max(0, end - 20) : end])[:3])
+        self.sync_info()
         self.progress.setText(f"{self.study.episodes} / {self.target_count}")
         self.chart.update()
         if self.study.episodes >= self.target_count:
@@ -809,12 +872,15 @@ class App(QWidget):
         self.rows = self.study.evaluate()
         self.table.setEnabled(True)
         self.graph()
-        self.progress.setText(f"Эпизодов  {self.study.episodes}")
+        self.sync_info()
+        self.progress.setText(f"Пройдено эпизодов   {self.study.episodes}")
         self.caption.setText(
-            f"20 тестов    ·    Разница наград (D − E)   {self.rows[3][7]-self.rows[4][7]:+.2f}"
+            f"Разница наград (D − E)   {fmt(self.rows[3][7] - self.rows[4][7], 2, True)}"
         )
-        for i, row in enumerate(self.rows):
-            for j, value in enumerate((NAMES[i], row[7], *row[:6], row[8])):
+        for i, metrics in enumerate(self.rows):
+            for j, value in enumerate(
+                (f"{chr(65 + i)} · {NAMES[i]}", metrics[7], *metrics[:6], metrics[8])
+            ):
                 self.table.setItem(
                     i,
                     j,
@@ -822,7 +888,9 @@ class App(QWidget):
                         (
                             value
                             if not j
-                            else f"{value:.2f}" if j < 3 else f"{value:.1f}%"
+                            else fmt(value)
+                            if j < 3
+                            else fmt(value, 1) + "%"
                         ),
                         MINT if j == 1 else INK,
                     ),

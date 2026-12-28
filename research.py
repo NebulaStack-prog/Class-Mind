@@ -16,13 +16,15 @@ POLICIES = ("D", "E", "fixed_on_D")
 HEADER = ["seed", "train", "test", "policy", *FIELDS]
 
 
+def discounted_return(rewards):
+    return sum(TEACHER_GAMMA**t * r for t, r in enumerate(rewards))
+
+
 def evaluate(room, runs=TEST):
     trials = []
     for i in range(runs):
         m = room.run(EVAL + i)
-        discounted = sum(
-            TEACHER_GAMMA**t * r for t, (_, _, r) in enumerate(room.history)
-        )
+        discounted = discounted_return(r for _, _, r in room.history)
         trials.append(
             (
                 room.reward,
@@ -37,7 +39,16 @@ def evaluate(room, runs=TEST):
     return average(trials)
 
 
-def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None):
+def train_pair(d, e, start, stop, progress=None):
+    """Continue both histories with matched episode numbers."""
+    for i in range(start, stop):
+        d.run(i, True)
+        e.run(i, True)
+        if progress and ((i + 1) % 10 == 0 or i + 1 == stop):
+            progress(i + 1)
+
+
+def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None, *, capture=None):
     """Keep training D and E. Use separate rooms for all read-only tests."""
     steps = tuple(steps)
     if (
@@ -54,11 +65,7 @@ def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None):
     done = 0
     results = {}
     for step in steps:
-        for i in range(done, step):
-            d.run(i, True)
-            e.run(i, True)
-            if progress and ((i + 1) % 10 == 0 or i + 1 == step):
-                progress(i + 1)
+        train_pair(d, e, done, step, progress)
         done = step
         results[step] = {}
         for name, mode, memory in zip(
@@ -66,6 +73,8 @@ def checkpoints(seed, steps, runs=TEST, cost=MISS_COST, progress=None):
         ):
             room = Room(mode, seed, memory, miss_cost=cost)
             results[step][name] = dict(zip(FIELDS, evaluate(room, runs)))
+    if capture is not None:
+        capture(d.memory, e.memory)
     return results
 
 

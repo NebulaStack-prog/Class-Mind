@@ -11,7 +11,7 @@ GOLD = "#ffb56a"
 BLUE = "#8ab7ff"
 RED = "#ff808b"
 INK = "#e7f2fe"
-FAINT = "#93a8c4"
+FAINT = "#a8b3cf"
 CENTER = Qt.AlignmentFlag.AlignCenter
 
 
@@ -395,11 +395,11 @@ class Chart(QWidget):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             w, h = self.width() - 55, self.height() - 40
-            rect(p, 0, 0, self.width(), self.height(), "#171f2d", 12)
+            rect(p, 0, 0, self.width(), self.height(), "#191d2d", 12)
             for v in (0, 25, 50, 75, 100):
                 y = 13 + h * (1 - v / 100)
                 text(p, 2, y - 9, 33, 18, v, FAINT, 11)
-                p.setPen(QPen(QColor("#2b3749"), 1))
+                p.setPen(QPen(QColor("#30364e"), 1))
                 p.drawLine(QPointF(40, y), QPointF(40 + w, y))
             if len(self.lines) < 2:
                 text(
@@ -411,7 +411,7 @@ class Chart(QWidget):
                     (
                         "Для графика нужно два эпизода"
                         if self.lines
-                        else "Запустите обучение"
+                        else "Нажмите «Обучить», чтобы увидеть динамику"
                     ),
                     INK,
                     15,

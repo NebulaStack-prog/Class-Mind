@@ -1,14 +1,26 @@
-"""ClassMind 0.8. Independent tabular agents in a synthetic classroom."""
+"""ClassMind 0.9. Independent tabular agents in a synthetic classroom."""
 
 import math
 import random
 from dataclasses import dataclass, field
 
-VERSION = "0.8"
+VERSION = "0.9"
 SIZE, QUESTIONS = 18, 100
 STUDENT_ALPHA, STUDENT_GAMMA = 0.18, 1.0
 TEACHER_ALPHA, TEACHER_GAMMA = 0.12, 0.9
 MISS_COST = 0.05
+
+
+def exploration_rate(episode):
+    return max(0.05, 0.32 * math.exp(-episode / 75))
+
+
+def forecast_probability(hits, checks):
+    return (hits + 1) / (checks + 2)
+
+
+def confidence_signal(success, noise):
+    return min(1.0, max(0.0, success + noise))
 
 
 def teacher_reward(hits, attempts, miss_cost=MISS_COST):
@@ -97,7 +109,7 @@ class Room:
 
     def reset(self, episode, training=False):
         self.training = training
-        self.eps = max(0.05, 0.32 * math.exp(-episode / 75)) if training else 0
+        self.eps = exploration_rate(episode) if training else 0
         self.students = [Student(skill=k) for k in self.skills]
         self.recent = []
         self.repeats = 0
@@ -130,7 +142,7 @@ class Room:
         offset = (0.18, -0.18)[self.difficulty]
         self.success = [k + offset for k in self.skills]
         self.confidence = [
-            min(1.0, max(0.0, p + self.signals.uniform(-0.12, 0.12)))
+            confidence_signal(p, self.signals.uniform(-0.12, 0.12))
             for p in self.success
         ]
 
@@ -186,7 +198,7 @@ class Room:
             return 0.25
         context = self.context(i)
         hits, checks = self.memory.counts.get(context, (0, 0))
-        return (hits + 1) / (checks + 2)
+        return forecast_probability(hits, checks)
 
     def respond(self, i, state):
         if not self.student_rl:
