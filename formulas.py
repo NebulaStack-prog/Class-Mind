@@ -88,6 +88,9 @@ TOPICS = [
 
 
 class FormulaPage:
+    descriptions = TOPICS
+    spatial = False
+
     def __init__(self, page):
         self.page = page
         outer = QHBoxLayout(page)
@@ -98,7 +101,7 @@ class FormulaPage:
         layout = QVBoxLayout(wrap)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(14)
-        names = [t[0] for t in TOPICS]
+        names = [t[0] for t in self.descriptions]
         self.stacked = False
         self.topics = segmented(layout, names)
         self.chooser = combo(names)
@@ -134,7 +137,7 @@ class FormulaPage:
         box = QVBoxLayout(block)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(14)
-        _, heading, formula, notation, theory = TOPICS[i]
+        _, heading, formula, notation, theory = self.descriptions[i]
         top = row(box)
         top.addWidget(label(heading, 18, INK, True))
         top.addStretch()
@@ -188,11 +191,16 @@ class FormulaPage:
             self.params = label("", 13, INK, True)
             grid.addWidget(self.params, 5, 0, 1, 2)
         elif i == 1:
-            field("phones", "Попытки n", spin(0, 18, 4))
+            field("phones", "Исходы n" if self.spatial else "Попытки n", spin(0, 18, 4))
             field(
                 "hit",
                 "Результат проверки h",
-                combo(["Обнаружен телефон", "Самостоятельно"]),
+                combo(
+                    [
+                        "Обнаружен телефон",
+                        "Нет обнаружения" if self.spatial else "Самостоятельно",
+                    ]
+                ),
             )
             field("cost", "Штраф λ", decimal(0, 1, MISS_COST))
         elif i == 2:
@@ -210,18 +218,31 @@ class FormulaPage:
                 ),
             )
         elif i == 3:
-            field("checks", "Вес проверок C", decimal(0, 50, 8))
-            field("hits", "Вес обнаружений H", decimal(0, 50, 2))
+            if self.spatial:
+                field("checks", "Проверки C", spin(0, 240, 8))
+                field("hits", "Обнаружения H", spin(0, 240, 2))
+            else:
+                field("checks", "Вес проверок C", decimal(0, 50, 8))
+                field("hits", "Вес обнаружений H", decimal(0, 50, 2))
         elif i == 4:
             field("episode", "Эпизод k", spin(0, 89999, 75))
             field("phase", "Этап", combo(["Обучение", "Тест"]))
         elif i == 5:
             field("skill", "Навык", combo(["45%", "60%", "75%"]))
             field("level", "Сложность", combo(["Лёгкий", "Сложный"]))
-            field("noise", "Погрешность η", decimal(-0.12, 0.12, -0.04, 0.01))
+            if self.spatial:
+                field("time", "Секунда", spin(1, 240, 120))
+                field("nerves", "Волнение", decimal(0, 1, 0.5))
+                field("warned", "Предупреждение", combo(["Нет", "Есть"]))
+            else:
+                field("noise", "Погрешность η", decimal(-0.12, 0.12, -0.04, 0.01))
         else:
             for j, r in enumerate([1, -0.1, 0.85]):
-                field(str(j), f"Награда на шаге {j + 1}", decimal(-0.85, 1, r))
+                field(
+                    str(j),
+                    f"Награда на шаге {j + 1}",
+                    decimal(-0.9 if self.spatial else -0.85, 1, r),
+                )
         self.explain_result = note("", 14, INK)
         self.substitution = selectable("", 15)
         self.substitution.setWordWrap(True)
@@ -269,10 +290,21 @@ class FormulaPage:
                 if teacher
                 else (STUDENT_ALPHA, STUDENT_GAMMA)
             )
-            self.params.setText(f"α = {fmt(alpha)}     γ = {fmt(gamma)}")
+            if teacher and self.spatial:
+                gamma = gamma**3
+            self.params.setText(
+                f"α = {fmt(alpha)}     γ = {fmt(gamma,3 if self.spatial else 2)}"
+            )
             f["reward"].blockSignals(True)
             f["reward"].setDecimals(2 if teacher else 0)
-            adjust("reward", -0.85 if teacher else (-98 if value("end") else 0), 1)
+            if self.spatial:
+                adjust(
+                    "reward",
+                    -2.44 if teacher else (-49 if value("end") else 0),
+                    2.71 if teacher else 1,
+                )
+            else:
+                adjust("reward", -0.85 if teacher else (-98 if value("end") else 0), 1)
             f["reward"].setSingleStep(0.05 if teacher else 1)
             f["next"].setEnabled(not value("end"))
             q, r = value("old"), value("reward")
@@ -283,14 +315,16 @@ class FormulaPage:
             answer = f"Новое Q   {fmt(self.result, 4)}"
         elif i == 1:
             hit = 1 - value("hit")
-            adjust("phones", hit, 17 + hit)
+            adjust("phones", hit, 18 if self.spatial else 17 + hit)
             n, cost = value("phones"), value("cost")
             self.result = teacher_reward(hit, n, cost)
             calculation = f"{hit} − {fmt(cost)} · ({n} − {hit})"
             answer = f"Награда   {fmt(self.result, 2, True)}"
             detail = f"Обнаружено  {hit}      Пропущено  {n - hit}      Итого штраф  {fmt(cost * (n - hit))}"
         elif i == 2:
-            adjust("score", 0, 98 if value("event") == 0 else 99)
+            adjust(
+                "score", 0, 49 if self.spatial else (98 if value("event") == 0 else 99)
+            )
             before = value("score")
             after = (0, before, before + 1, before)[value("event")]
             self.result = student_reward(before, after)
@@ -320,6 +354,15 @@ class FormulaPage:
             detail = (
                 f"Выбор из максимумов без поиска    {fmt(100 * (1 - self.result), 2)}%"
             )
+        elif i == 5 and self.spatial:
+            skill = (0.45, 0.60, 0.75)[value("skill")]
+            loss = 0.2 * value("level")
+            fatigue = 0.08 * value("time") / 240
+            stress = 0.1 * value("nerves") * value("warned")
+            self.result = max(0.25, skill - loss - fatigue - stress)
+            calculation = f"max(0,25; {fmt(skill)} − {fmt(loss)} − {fmt(fatigue,4)} − {fmt(stress,3)})"
+            answer = f"Шанс верного ответа   {fmt(self.result*100,2)}%"
+            detail = "Нижняя граница соответствует угадыванию из четырёх вариантов."
         elif i == 5:
             skill = (0.45, 0.60, 0.75)[value("skill")]
             p = skill + (0.18, -0.18)[value("level")]
@@ -342,7 +385,7 @@ class FormulaPage:
             goal = r + gamma * future
             error = goal - q
             calculation = (
-                f"Цель  =  {fmt(r)} + {fmt(gamma)} × {fmt(future)}  =  {fmt(goal,3)}\n\n"
+                f"Цель  =  {fmt(r)} + {fmt(gamma,3 if self.spatial else 2)} × {fmt(future)}  =  {fmt(goal,3)}\n\n"
                 f"Ошибка  =  {fmt(goal,3)} − ({fmt(q)})  =  {fmt(error,3)}\n\n"
                 f"Поправка  =  {fmt(alpha)} × ({fmt(error,3)})  =  {fmt(alpha*error,4)}"
             )
@@ -356,7 +399,50 @@ class FormulaPage:
             "Агент учитывает, достигла ли уверенность порога 60%.",
             "Чем позже получена награда, тем меньше её вес.",
         ]
+        if self.spatial:
+            explanations[5] = (
+                "На шанс ответа влияют сложность, прошедшее время и предупреждение."
+            )
         self.explain_result.setText(explanations[i])
         self.substitution.setText(calculation)
         self.answer.setText(answer)
         self.detail.setText(detail)
+
+
+class SpatialFormulas(FormulaPage):
+    spatial = True
+    descriptions = [
+        (
+            *TOPICS[0][:3],
+            "У ученика γ = 1. Для полного интервала учителя γ = 0,9³. Награда r учитывает дисконт внутри интервала.",
+            "Учитель выбирает стратегию каждые три секунды. За это время r = r₁ + 0,9·r₂ + 0,81·r₃. В конце теста будущая ценность равна нулю. Пример изменяет отдельную оценку.",
+        ),
+        (
+            "Преподаватель",
+            "Награда преподавателя за секунду",
+            TOPICS[1][2],
+            "h – обнаружение (0 или 1). n – обнаруженные и завершённые незамеченные попытки за секунду.",
+            "Одна проверка за секунду. За каждую завершённую незамеченную попытку вычитается 0,05. Изменение штрафа здесь влияет только на пример.",
+        ),
+        TOPICS[2],
+        (
+            *TOPICS[3][:3],
+            "H – обнаружения, C – проверки этого ученика в текущем тесте.",
+            "Счётчики начинаются с нуля и обновляются после проверки, в том числе в демонстрации. Они отделены от обученной таблицы Q.",
+        ),
+        (
+            *TOPICS[4][:4],
+            "При поиске действие выбирается равновероятно. При равных Q вне поиска ученик выбирает телефон с вероятностью 0,035 + 0,09 × риск. Учитель выбирает случайный максимум.",
+        ),
+        (
+            "Верный ответ",
+            "Самостоятельный ответ",
+            "p = max(0,25; навык − 0,20·d − 0,08·t / 240 − 0,10·w·v)",
+            "d – сложный вопрос, w – предупреждение (0 или 1). t – секунда ответа, v – волнение.",
+            "Волнение учитывается после первого обнаружения. Шанс вычисляется в момент завершения ответа.",
+        ),
+        (
+            *TOPICS[6][:4],
+            "Один шаг равен секунде. Пример показывает дисконт внутри трёхсекундного интервала учителя. В эксперименте дисконт считается от начала теста.",
+        ),
+    ]

@@ -30,10 +30,16 @@ from widgets import button, combo, label
 
 
 class App(QWidget):
+    version = VERSION
+    room_page = ClassroomPage
+    training_page = TrainingPage
+    experiment_page = ExperimentPage
+    formula_page = FormulaPage
+
     def __init__(self):
         super().__init__()
         self.lab_server = None
-        self.setWindowTitle(f"ClassMind {VERSION}")
+        self.setWindowTitle(f"ClassMind {self.version}")
         self.setWindowIcon(icon("mark", MINT))
         self.setStyleSheet(STYLE)
         screen = self.screen().availableGeometry()
@@ -86,10 +92,10 @@ class App(QWidget):
             "Смена режима повторяет контрольную с начала. Память каждого режима сохраняется."
         )
         self.top.addWidget(self.mode)
-        self.classroom = ClassroomPage(self.pages[0], self.pages[1])
-        self.training = TrainingPage(self.pages[2], self.mode, self.open_research)
-        self.experiments = ExperimentPage(self.pages[3])
-        self.formulas = FormulaPage(self.pages[4])
+        self.classroom = self.room_page(self.pages[0], self.pages[1])
+        self.training = self.training_page(self.pages[2], self.mode, self.open_research)
+        self.experiments = self.experiment_page(self.pages[3])
+        self.formulas = self.formula_page(self.pages[4])
         self.classroom.picked.connect(lambda: self.tabs.setCurrentIndex(0))
         self.training.busy.connect(self.training_active)
         self.training.changed.connect(self.restart)

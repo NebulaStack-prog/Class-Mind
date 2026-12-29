@@ -31,6 +31,7 @@ COLUMNS = (
 
 
 class TrainingPage(QObject):
+    study_type = Study
     changed = Signal()
     busy = Signal(bool)
 
@@ -178,7 +179,7 @@ class TrainingPage(QObject):
         self.reset_btn.setText("Применить" if changed else "Сбросить")
 
     def new(self):
-        self.study = Study(self.seed.value(), self.variant.currentIndex())
+        self.study = self.study_type(self.seed.value(), self.variant.currentIndex())
         self.lines = [[] for _ in self.study.rooms]
         self.changed.emit()
         self.pending()

@@ -171,6 +171,14 @@ class Run(QThread):
 
 
 class ExperimentPage(QObject):
+    worker_type = Run
+    replay_type = Replay
+    make_rooms = staticmethod(replay_rooms)
+    file_prefix = "classmind"
+    measures = METRICS
+    compare_records = staticmethod(compare)
+    save_records = staticmethod(save)
+
     def __init__(self, page):
         super().__init__(page)
         self.page = page
@@ -196,7 +204,8 @@ class ExperimentPage(QObject):
         self.presets = QButtonGroup(page)
         for i, name in enumerate(("Быстрый", "30 серий")):
             b = button(
-                name, lambda checked=False, i=i: self.configure((Plan(), ARCHIVE)[i])
+                name,
+                lambda checked=False, i=i: self.configure((Plan(), ARCHIVE)[i]),
             )
             b.setCheckable(True)
             self.presets.addButton(b, i)
@@ -268,7 +277,7 @@ class ExperimentPage(QObject):
         self.sample.setMinimumWidth(1)
         self.sample.setWordWrap(True)
         layout.addWidget(self.sample)
-        self.table = grid(["Показатель", "", "", "Разность"], len(METRICS))
+        self.table = grid(["Показатель", "", "", "Разность"], len(self.measures))
         self.table.setAccessibleName("Парное сравнение")
         self.table.horizontalHeaderItem(3).setToolTip(
             "Правое условие минус левое. Разность долей дана в процентных пунктах."
@@ -373,8 +382,8 @@ class ExperimentPage(QObject):
         self.headers()
         for j in (1, 2):
             self.table.horizontalHeaderItem(j).setToolTip(description)
-        rows = compare(self.records, self.plan.episodes, index)
-        for i, (metric, caption, info) in enumerate(METRICS):
+        rows = self.compare_records(self.records, self.plan.episodes, index)
+        for i, (metric, caption, info) in enumerate(self.measures):
             highlight = metric == ("phone_pct" if index == 0 else "reward")
             for j in range(4):
                 if not j:
@@ -408,7 +417,7 @@ class ExperimentPage(QObject):
             self.launch.setEnabled(False)
             self.set_status("Останавливаем…")
             return
-        self.execute(Run(self.selected()))
+        self.execute(self.worker_type(self.selected()))
 
     def execute(self, worker):
         self.worker = worker
@@ -477,24 +486,26 @@ class ExperimentPage(QObject):
 
     def show_replay(self):
         if self.memories is None:
-            self.execute(Run(self.plan, preview=True))
+            self.execute(self.worker_type(self.plan, preview=True))
             return
         i = self.scenarios.checkedId()
-        rooms = replay_rooms(self.plan.seed, self.memories, i)
+        rooms = self.make_rooms(self.plan.seed, self.memories, i)
         if self.replay:
             self.replay.deleteLater()
-        self.replay = Replay(self.page, rooms, SCENARIOS[i][-2:], self.plan.episodes)
+        self.replay = self.replay_type(
+            self.page, rooms, SCENARIOS[i][-2:], self.plan.episodes
+        )
         self.replay.show()
 
     def download(self):
-        name = f"classmind_{self.plan.seed}_{self.plan.pairs}x{self.plan.episodes}_{self.plan.tests}.csv"
+        name = f"{self.file_prefix}_{self.plan.seed}_{self.plan.pairs}x{self.plan.episodes}_{self.plan.tests}.csv"
         path, _ = QFileDialog.getSaveFileName(
             self.page, "Сохранить данные по сериям", name, "CSV (*.csv)"
         )
         if not path:
             return
         try:
-            save(path, self.records, self.plan.tests, MISS_COST)
+            self.save_records(path, self.records, self.plan.tests, MISS_COST)
             self.set_status("CSV сохранён.")
         except OSError as error:
             QMessageBox.warning(self.page, "Не удалось сохранить CSV", str(error))

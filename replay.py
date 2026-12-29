@@ -10,6 +10,11 @@ from widgets import button, fmt, label, pane, row
 
 
 class Replay(QDialog):
+    board_type = Classroom
+    length = QUESTIONS
+    step_title = "Следующий вопрос"
+    position_title = "Номер вопроса"
+
     def __init__(self, parent, rooms, names, episodes):
         super().__init__(parent)
         self.setWindowTitle("ClassMind – парное воспроизведение")
@@ -43,7 +48,7 @@ class Replay(QDialog):
             state = label("", 13, FAINT)
             state.setFixedHeight(22)
             box.addWidget(state)
-            board = Classroom()
+            board = self.board_type()
             board.setMinimumSize(246, 180)
             board.index = -1
             board.room = room
@@ -68,14 +73,14 @@ class Replay(QDialog):
             self.views.append((board, state, latest, numbers))
         bottom = row(layout)
         self.play = button("Старт", self.toggle, True)
-        self.step = button("Следующий вопрос", self.forward_manual)
+        self.step = button(self.step_title, self.forward_manual)
         self.step.setIcon(icon("next"))
-        self.step.setAccessibleName("Следующий вопрос")
-        self.step.setToolTip("Следующий вопрос")
+        self.step.setAccessibleName(self.step_title)
+        self.step.setToolTip(self.step_title)
         self.play.setFixedWidth(130)
         self.position = QSlider(Qt.Orientation.Horizontal)
-        self.position.setRange(0, QUESTIONS)
-        self.position.setAccessibleName("Номер вопроса")
+        self.position.setRange(0, self.length)
+        self.position.setAccessibleName(self.position_title)
         self.position.valueChanged.connect(self.render)
         self.position.sliderPressed.connect(self.pause)
         self.count = label("", 14, INK, True)
@@ -93,7 +98,7 @@ class Replay(QDialog):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.step.setText("Следующий вопрос" if self.width() >= 850 else "Шаг")
+        self.step.setText(self.step_title if self.width() >= 850 else "Шаг")
 
     def toggle(self):
         if self.clock.isActive():

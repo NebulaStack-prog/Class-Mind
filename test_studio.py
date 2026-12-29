@@ -1,0 +1,83 @@
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import tempfile
+from pathlib import Path
+import unittest
+from studio import QApplication, Studio, heading, Plan, Worker, clock
+from spatial_study import Study, export_csv, load_example
+from spatial import Room, Policy
+
+
+class Desktop2(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.w = Studio()
+        self.w.training.timer.stop()
+        self.addCleanup(self.w.close)
+
+    def test_motion(self):
+        self.assertEqual(heading(42), (0, -1))
+        self.assertEqual(heading(12), (0, 1))
+        self.assertEqual(heading(0), (-1, 0))
+        self.assertEqual(heading(30), (1, 0))
+
+    def test_pages(self):
+        w = self.w
+        self.assertEqual(w.tabs.count(), 5)
+        for _ in range(60):
+            w.classroom.single()
+        w.tabs.setCurrentIndex(1)
+        w.classroom.pick(7, 0)
+        self.assertEqual(w.tabs.currentIndex(), 0)
+        self.assertEqual(w.classroom.board.index, 7)
+        self.assertEqual(
+            w.classroom.history.rowCount(), len(w.classroom.room.students[7].answers)
+        )
+        self.assertEqual(w.classroom.status.text(), clock(180))
+        w.mode.setCurrentIndex(4)
+        self.assertEqual(w.classroom.room.policy.mode, "E")
+        self.assertEqual(w.classroom.room.time, 0)
+        for i in range(7):
+            w.formulas.select(i)
+        w.formulas.select(5)
+        self.assertAlmostEqual(w.formulas.result, 0.41)
+
+    def test_run_rewind_export(self):
+        w = self.w
+        worker = Worker(Plan(28, 2, 2, 2))
+        worker.run()
+        self.assertIsNone(worker.error)
+        e = w.experiments
+        e.plan, e.records, e.memories = worker.plan, worker.records, worker.memories
+        for i in range(3):
+            e.scenarios.button(i).click()
+            e.refresh()
+            e.show_replay()
+            r = e.replay
+            r.position.setValue(124)
+            r.position.setValue(32)
+            actual = r.rooms[1]
+            expected = Room(worker.memories[0], 28, 1)
+            for _ in range(32):
+                expected.step()
+            self.assertEqual(actual.metrics(), expected.metrics())
+            r.close()
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "data.csv"
+            export_csv(path, e.records, 2, 0.05)
+            self.assertEqual(load_example(path, e.plan), e.records)
+
+    def test_training_matches_alpha(self):
+        study = Study()
+        for _ in range(3):
+            list(study.train_cycle())
+        for i, m in [(3, "D"), (4, "E")]:
+            p = Policy(m)
+            for j in range(3):
+                Room(p, 28, j, True).run()
+            self.assertEqual(study.rooms[i], p)
+            self.assertEqual(study.demo(i).run(), Room(p).run())

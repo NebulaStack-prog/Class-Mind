@@ -46,6 +46,7 @@ def wrap(a):
 @dataclass
 class Policy:
     mode: str
+    variant: int = 3
     tables: list = field(default_factory=lambda: [{} for _ in SEATS])
     teacher: dict = field(default_factory=dict)
     episodes: int = 0
@@ -68,6 +69,7 @@ class Learner:
     warned: bool = False
     seen: int = -100
     near: bool = False
+    answers: list = field(default_factory=list)
     used_phone: bool = False
     state: tuple = None
     before: int = 0
@@ -80,7 +82,10 @@ class Learner:
 
 class Room:
     def __init__(self, policy, seed=28, trial=0, train=False):
+        self.seed, self.trial = seed, trial
         self.policy = policy
+        self.discounted = self.random_rate = 0.0
+        self.correct = self.repeats = 0
         self.train = train
         self.eps = exploration_rate(policy.episodes) if train else 0
         self.time = self.hits = self.misses = 0
@@ -135,6 +140,8 @@ class Room:
         dist = {i: self.geometry(i)[0] for i in active}
         pool = [i for i in active if dist[i] <= RADIUS] or [min(active, key=dist.get)]
         prob = lambda i: forecast_probability(self.hits_by[i], self.checks[i])
+        if not self.policy.variant & 2:
+            prob = lambda i: 0.5
         state = (self.time // 80, max(map(prob, pool)) > 0.55, len(pool) > 4)
         self.learn_teacher(max(self.policy.teacher.get(state, [0] * 3)))
         self.teacher_state = state
@@ -143,7 +150,7 @@ class Room:
             choose(
                 self.policy.teacher.get(state, [0] * 3), range(3), self.rng, self.eps
             )
-            if self.policy.mode == "D"
+            if self.policy.mode in ("C", "D")
             else 0
         )
         criterion = (prob, lambda i: -self.last[i], lambda i: -self.checks[i])[
@@ -152,7 +159,7 @@ class Room:
         self.target = max(pool, key=lambda i: (criterion(i), -self.last[i], -dist[i]))
 
     def learn_teacher(self, future):
-        if self.train and self.policy.mode == "D" and self.block:
+        if self.train and self.policy.mode in ("C", "D") and self.block:
             update(
                 self.policy.teacher,
                 self.teacher_state,
@@ -165,7 +172,7 @@ class Room:
             )
 
     def learn(self, i, s, future):
-        if self.train and s.state is not None:
+        if self.train and self.policy.mode in ("B", "D", "E") and s.state is not None:
             update(
                 self.policy.tables[i],
                 s.state,
@@ -183,6 +190,8 @@ class Room:
         q = s.answered
         difficulty = self.hard[q]
         signal = int(s.near) if self.time - s.seen <= 5 else 2
+        if not self.policy.variant & 1:
+            signal = 2
         state = (difficulty, signal, s.warned, self.time >= 180)
         table = self.policy.tables[i]
         self.learn(i, s, max(table.get(state, [0, 0])))
@@ -225,6 +234,7 @@ class Room:
             s.near = self.visible(i) != (error < 0.3 * (1 - s.attention))
             self.decide(i, s)
         else:
+            before = s.score
             if s.used_phone:
                 self.misses += 1
                 s.score += 1
@@ -238,6 +248,7 @@ class Room:
                 )
                 s.score += int(roll < chance)
             s.answered += 1
+            s.answers.append((q + 1, s.phase, s.score - before))
             if s.answered == COUNT:
                 s.phase = s.status = "Завершил"
                 self.log(i, s.status)
@@ -263,6 +274,16 @@ class Room:
             key=lambda i: abs(wrap(self.geometry(i)[1] - self.angle)),
             default=None,
         )
+        if checked is not None:
+            self.repeats += int(checked == self.checked)
+            observed = self.students[checked].phase == "Телефон"
+            prediction = forecast_probability(
+                self.hits_by[checked], self.checks[checked]
+            ) > 0.5 and bool(self.policy.variant & 2)
+            self.correct += int(observed == prediction)
+            self.random_rate += sum(
+                self.students[j].phase == "Телефон" for j in visible
+            ) / len(visible)
         self.checked = checked
         if checked is not None:
             self.checks[checked] += 1
@@ -272,6 +293,13 @@ class Room:
             if s.status != "Пишет":
                 continue
             if i == checked and s.phase == "Телефон":
+                s.answers.append(
+                    (
+                        s.answered + 1,
+                        "Удалён" if s.warned else "Замечание",
+                        -s.score if s.warned else 0,
+                    )
+                )
                 self.hits += 1
                 self.hits_by[i] += 1
                 if s.warned:
@@ -288,6 +316,9 @@ class Room:
                 self.learn(i, s, 0)
                 if s.status == "Пишет":
                     s.phase = s.status = "Время вышло"
+        self.discounted += 0.9 ** (self.time - 1) * (
+            self.hits - old[0] - 0.05 * (self.misses - old[1])
+        )
         self.reward += 0.9**self.block * (
             self.hits - old[0] - 0.05 * (self.misses - old[1])
         )

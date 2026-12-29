@@ -30,6 +30,7 @@ from widgets import (
 
 
 class ClassroomPage(QObject):
+    board_type = Classroom
     picked = Signal()
 
     def __init__(self, page: QWidget, people_page: QWidget):
@@ -41,7 +42,7 @@ class ClassroomPage(QObject):
         left = QVBoxLayout()
         left.setSpacing(8)
         self.layout.addLayout(left, 1)
-        self.board = Classroom()
+        self.board = self.board_type()
         self.board.setMinimumSize(300, 226)
         self.board.setCursor(Qt.CursorShape.PointingHandCursor)
         self.board.setToolTip(
