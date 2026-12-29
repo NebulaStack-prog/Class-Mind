@@ -38,8 +38,10 @@ class Replay(QDialog):
         for room, name in zip(rooms, names):
             room.reset(EVAL)
             box = pane(panels, 10)
+            panels.setStretch(panels.count() - 1, 1)
             box.addWidget(label(name, 15, INK, True))
             state = label("", 13, FAINT)
+            state.setFixedHeight(22)
             box.addWidget(state)
             board = Classroom()
             board.setMinimumSize(246, 180)
@@ -49,6 +51,7 @@ class Replay(QDialog):
             box.addWidget(board, 1)
             latest = label("", 12, FAINT)
             latest.setMinimumWidth(1)
+            latest.setFixedHeight(22)
             box.addWidget(latest)
             stats = QHBoxLayout()
             box.addLayout(stats)
@@ -57,18 +60,19 @@ class Replay(QDialog):
                 col = QVBoxLayout()
                 col.setSpacing(2)
                 num = label("", 15, INK, True)
+                num.setFixedHeight(24)
                 col.addWidget(num)
                 col.addWidget(label(key, 12, FAINT))
                 stats.addLayout(col, 1)
                 numbers.append(num)
             self.views.append((board, state, latest, numbers))
         bottom = row(layout)
-        self.play = button("Запустить", self.toggle, True)
+        self.play = button("Старт", self.toggle, True)
         self.step = button("Следующий вопрос", self.forward_manual)
         self.step.setIcon(icon("next"))
         self.step.setAccessibleName("Следующий вопрос")
         self.step.setToolTip("Следующий вопрос")
-        self.play.setFixedWidth(106)
+        self.play.setFixedWidth(130)
         self.position = QSlider(Qt.Orientation.Horizontal)
         self.position.setRange(0, QUESTIONS)
         self.position.setAccessibleName("Номер вопроса")
@@ -89,7 +93,7 @@ class Replay(QDialog):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.step.setText("Следующий вопрос" if self.width() >= 850 else "")
+        self.step.setText("Следующий вопрос" if self.width() >= 850 else "Шаг")
 
     def toggle(self):
         if self.clock.isActive():
@@ -102,7 +106,11 @@ class Replay(QDialog):
 
     def pause(self):
         self.clock.stop()
-        self.play.setText("Запустить")
+        self.play.setText(
+            "Повторить"
+            if all(r.done for r in self.rooms)
+            else "Продолжить" if self.position.value() else "Старт"
+        )
 
     def forward_manual(self):
         self.pause()

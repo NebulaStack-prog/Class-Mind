@@ -2,11 +2,13 @@
 
 from math import copysign
 
-from PySide6.QtCore import QLocale, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QLocale, Qt, QRectF, QEvent
+from PySide6.QtGui import QColor, QPainter, QPen, QPainterPath, QRegion
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
+    QListView,
+    QStyledItemDelegate,
     QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
@@ -154,6 +156,49 @@ def spin(lo, hi, val):
 
 
 class Dropdown(QComboBox):
+    """Retain native selection and keyboard handling, clip the popup window itself."""
+
+    def __init__(self):
+        super().__init__()
+        self.setView(QListView())
+        self.setItemDelegate(QStyledItemDelegate(self))
+        self.view().setMouseTracking(True)
+        self.view().setMaximumHeight(310)
+        self.setMaxVisibleItems(8)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        popup = self.view().window()
+        popup.setObjectName("popup")
+        popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        popup.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if (
+            event.type() in (QEvent.Type.Resize, QEvent.Type.Show)
+            and obj.objectName() == "popup"
+        ):
+            self.clip_popup(obj)
+        return super().eventFilter(obj, event)
+
+    @staticmethod
+    def clip_popup(popup):
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(popup.rect()), 12, 12)
+        popup.setMask(QRegion(path.toFillPolygon().toPolygon()))
+
+    def showPopup(self):
+        # Size long labels independently of compact controls.
+        width = max(
+            (
+                self.fontMetrics().horizontalAdvance(self.itemText(i))
+                for i in range(self.count())
+            ),
+            default=0,
+        )
+        self.view().setMinimumWidth(max(self.width() - 2, width + 44))
+        super().showPopup()
+        popup = self.view().window()
+        self.clip_popup(popup)
+
     def paintEvent(self, event):
         super().paintEvent(event)
         with QPainter(self) as p:

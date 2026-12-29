@@ -4,7 +4,7 @@ import sys
 import threading
 import webbrowser
 
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -42,6 +43,7 @@ class App(QWidget):
         shell.setSpacing(0)
         bar = QFrame()
         bar.setObjectName("bar")
+        bar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         shell.addWidget(bar)
         self.top = QHBoxLayout(bar)
         self.top.setContentsMargins(16, 3, 16, 3)
@@ -51,6 +53,7 @@ class App(QWidget):
         self.top.addWidget(self.mark)
         self.brand = label("ClassMind", 18, INK, True)
         self.top.addWidget(self.brand)
+        self.top.addStretch()
 
         self.tabs = QStackedWidget()
         shell.addWidget(self.tabs)
@@ -74,6 +77,9 @@ class App(QWidget):
         self.group.button(0).setChecked(True)
         self.top.addStretch()
         self.mode = combo(MODES)
+        policy = self.mode.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.mode.setSizePolicy(policy)
         self.mode.setCurrentIndex(3)
         self.mode.setAccessibleName("Режим класса")
         self.mode.setToolTip(
@@ -112,6 +118,8 @@ class App(QWidget):
 
     def switch_tab(self, index: int):
         self.group.button(index).setChecked(True)
+        if any(b.hasFocus() for b in self.group.buttons()):
+            self.group.button(index).setFocus()
         self.classroom.pause()
         if index == 1:
             self.classroom.fill_people()
@@ -125,21 +133,30 @@ class App(QWidget):
 
     def arrange(self):
         width = self.width()
-        narrow = width < 1060
+        narrow = width < 1170
         self.brand.setVisible(not narrow)
         self.mark.setVisible(width >= 900)
         self.top.setSpacing(2 if narrow else 6)
-        self.top.setContentsMargins(6 if narrow else 16, 3, 6 if narrow else 16, 3)
+        self.top.setContentsMargins(6 if narrow else 18, 8, 6 if narrow else 18, 8)
         self.mode.setVisible(self.tabs.currentIndex() < 3)
-        self.mode.setFixedWidth(232 if width < 900 else 244)
+        self.mode.setFixedWidth(226 if width < 900 else 251)
         self.training.compact(width < 970)
-        for tab in self.group.buttons():
+        for tab, glyph in zip(
+            self.group.buttons(), ("class", "people", "chart", "lab", "math")
+        ):
+            tab.setIcon(
+                icon(glyph, MINT if tab.isChecked() else "#b1bfda")
+                if not narrow
+                else QIcon()
+            )
             tab.setStyleSheet(
                 "QPushButton#tab {font-size:12px;padding:10px 3px}"
-                if width < 750
-                else "QPushButton#tab {font-size:13px;padding:10px 5px}"
-                if narrow
-                else ""
+                if width < 820
+                else (
+                    "QPushButton#tab {font-size:13px;padding:10px 5px}"
+                    if narrow
+                    else ""
+                )
             )
         self.classroom.compact(width < 980 or self.height() < 660)
         self.experiments.compact(width < 930)

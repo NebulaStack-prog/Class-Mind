@@ -164,7 +164,9 @@ class Run(QThread):
                     self.records.append((seed, series))
         except InterruptedError:
             pass
-        except Exception as error:  # noqa: BLE001 - display worker failures on the GUI thread
+        except (
+            Exception
+        ) as error:  # noqa: BLE001 - display worker failures on the GUI thread
             self.error = str(error)
 
 
@@ -233,7 +235,7 @@ class ExperimentPage(QObject):
             self.params.addWidget(field, 1, j)
             self.params.setColumnStretch(j, 1)
             self.inputs.append(field)
-        self.launch = button("Запустить", self.start, True)
+        self.launch = button("Рассчитать", self.start, True)
         self.params.addWidget(self.launch, 1, 4)
         self.launch.setMinimumWidth(118)
         self.status = label("", 13, FAINT)
@@ -254,7 +256,7 @@ class ExperimentPage(QObject):
         heading.addWidget(self.source, 1)
         self.restore = button("Вернуть пример", self.toggle_archive)
         heading.addWidget(self.restore)
-        self.watch = button("Сравнить", self.show_replay)
+        self.watch = button("Показать два класса", self.show_replay)
         self.watch.setIcon(icon("compare"))
         self.watch.setToolTip("Воспроизвести первый тест первой пары в двух условиях.")
         heading.addWidget(self.watch)
@@ -287,6 +289,7 @@ class ExperimentPage(QObject):
         for j, name in enumerate(("До и после", "Преподаватели", "Замена стратегии")):
             self.scenarios.button(j).setText(name if small else SCENARIOS[j][0])
         self.table.horizontalHeader().setMinimumSectionSize(148 if small else 192)
+        self.watch.setText("Два класса" if small else "Показать два класса")
         self.small = small
         if self.records:
             self.headers()
@@ -441,7 +444,7 @@ class ExperimentPage(QObject):
         for b in self.scenarios.buttons():
             b.setEnabled(True)
         worker.deleteLater()
-        self.launch.setText("Запустить")
+        self.launch.setText("Рассчитать")
         self.progress.hide()
         for w in self.inputs + self.presets.buttons() + [self.restore, self.launch]:
             w.setEnabled(True)

@@ -1,6 +1,7 @@
 """Copyable formulas and isolated numerical examples for the full model."""
 
-from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QVBoxLayout, QWidget, QHBoxLayout, QBoxLayout
+from PySide6.QtCore import Qt
 
 from model import (
     MISS_COST,
@@ -26,6 +27,7 @@ from widgets import (
     note,
     row,
     rule,
+    pane,
     segmented,
     selectable,
     spin,
@@ -37,7 +39,7 @@ TOPICS = [
         "Q-обучение",
         "Обновление оценки действия",
         "Q(s, a) ← Q(s, a) + α · (r + γ · max Q(s′, a′) − Q(s, a))",
-        "s, a – состояние и действие. r – награда. α – шаг обучения. γ – вес будущего. Максимум берётся по допустимым действиям a′ в состоянии s′.",
+        "Q – оценка действия a в ситуации s.  Награда r учитывается сразу, γ задаёт вес лучшей оценки на следующем шаге.",
         "Ученик выбирает способ ответа, преподаватель при взаимном обучении – стратегию проверки. Цель обновления равна награде плюс ценность следующего состояния с дисконтом. При выбытии или в конце теста будущая ценность равна нулю. На тесте таблица не обновляется. Пример использует отдельную строку таблицы.",
     ),
     (
@@ -62,7 +64,7 @@ TOPICS = [
         "При обучении перед добавлением наблюдения в проверенном контексте оба счётчика умножаются на 0,98. Без наблюдений прогноз равен 50 %. Телефон прогнозируется строго выше 50 %. На тесте счётчики заморожены.",
     ),
     (
-        "Поиск ε",
+        "Выбор действия",
         "Вероятность случайного поиска",
         "ε(k) = max(0,05; 0,32 · exp(−k / 75))",
         "k – номер учебного эпизода с нуля. В тесте ε = 0.",
@@ -76,7 +78,7 @@ TOPICS = [
         "Лёгкий вопрос повышает базовый шанс на 0,18, сложный снижает на столько же. Шум распределён равномерно от −0,12 до +0,12. В состояние ученика входит признак c ≥ 0,60.",
     ),
     (
-        "Дисконт",
+        "Вес наград",
         "Дисконтированная награда преподавателя",
         "G = Σ(t = 0 … T − 1) γᵗ · r(t)",
         "t – номер шага с нуля. T – число шагов. γ = 0,9. r(t) – награда шага.",
@@ -88,10 +90,16 @@ TOPICS = [
 class FormulaPage:
     def __init__(self, page):
         self.page = page
-        layout = QVBoxLayout(page)
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        wrap = QWidget()
+        wrap.setMaximumWidth(1100)
+        outer.addWidget(wrap)
+        layout = QVBoxLayout(wrap)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(14)
         names = [t[0] for t in TOPICS]
+        self.stacked = False
         self.topics = segmented(layout, names)
         self.chooser = combo(names)
         self.chooser.setAccessibleName("Выбор формулы")
@@ -106,6 +114,12 @@ class FormulaPage:
     def compact(self, small):
         self.topics.parent().setVisible(not small)
         self.chooser.setVisible(small)
+        self.stacked = self.page.window().width() < 920
+        self.columns.setDirection(
+            QBoxLayout.Direction.TopToBottom
+            if self.stacked
+            else QBoxLayout.Direction.LeftToRight
+        )
 
     def select(self, i):
         self.index = i
@@ -126,24 +140,36 @@ class FormulaPage:
         top.addStretch()
         self.reset = button("Сбросить", lambda: self.select(i))
         top.addWidget(self.reset)
-        self.equation = selectable(formula, 17)
+        eq = pane(box, 16)
+        self.equation = selectable(formula, 18)
+        self.equation.setWordWrap(True)
         self.equation.setAccessibleName(formula)
-        box.addWidget(self.equation)
+        eq.addWidget(self.equation)
         self.notation = note(notation, 14)
-        box.addWidget(self.notation)
-        box.addSpacing(6)
+        eq.addWidget(self.notation)
+        self.columns = row(box, 14)
+        if self.stacked:
+            self.columns.setDirection(QBoxLayout.Direction.TopToBottom)
+        inputs = pane(self.columns, 18)
+        inputs.addWidget(label("Исходные значения", 16, INK, True))
+        outcome = pane(self.columns, 18)
+        outcome.parentWidget().setObjectName("result")
+        outcome.addWidget(label("Расчёт", 16, INK, True))
+        self.columns.setStretch(0, 5)
+        self.columns.setStretch(1, 6)
         self.fields = {}
         grid = QGridLayout()
         grid.setHorizontalSpacing(20)
         grid.setVerticalSpacing(8)
-        box.addLayout(grid)
+        inputs.addLayout(grid)
+        inputs.addStretch()
 
         def field(name, caption, w):
             k = len(self.fields)
-            j, l = divmod(k, 2)
-            grid.addWidget(label(caption, 13, FAINT), 2 * j, l)
-            grid.addWidget(w, 2 * j + 1, l)
-            grid.setColumnStretch(l, 1)
+            grid.addWidget(label(caption, 14, FAINT), k, 0)
+            w.setFixedWidth(228 if hasattr(w, "currentIndexChanged") else 140)
+            grid.addWidget(w, k, 1, Qt.AlignmentFlag.AlignRight)
+            grid.setColumnStretch(0, 1)
             w.setAccessibleName(caption)
             self.fields[name] = w
             signal = (
@@ -160,7 +186,7 @@ class FormulaPage:
             field("next", "Максимум Q на шаге s′", decimal(-100, 100, 0.80))
             field("reward", "Награда r", decimal(0, 1, 1, 1, 0))
             self.params = label("", 13, INK, True)
-            grid.addWidget(self.params, 5, 1)
+            grid.addWidget(self.params, 5, 0, 1, 2)
         elif i == 1:
             field("phones", "Попытки n", spin(0, 18, 4))
             field(
@@ -196,16 +222,20 @@ class FormulaPage:
         else:
             for j, r in enumerate([1, -0.1, 0.85]):
                 field(str(j), f"Награда на шаге {j + 1}", decimal(-0.85, 1, r))
-        box.addSpacing(6)
-        rule(box)
+        self.explain_result = note("", 14, INK)
         self.substitution = selectable("", 15)
-        self.answer = selectable("", 17, MINT)
-        self.detail = note("", 13, FAINT)
-        box.addWidget(self.substitution)
-        box.addWidget(self.answer)
-        box.addWidget(self.detail)
+        self.substitution.setWordWrap(True)
+        self.detail = note("", 14, FAINT)
+        self.answer = selectable("", 22, MINT)
+        self.answer.setWordWrap(True)
+        outcome.addWidget(self.substitution)
+        outcome.addWidget(self.detail)
+        outcome.addStretch()
+        rule(outcome)
+        outcome.addWidget(self.answer)
+        outcome.addWidget(self.explain_result)
         line = row(box)
-        self.more = button("Подробнее", self.set_details)
+        self.more = button("Как это работает", self.set_details)
         self.more.setCheckable(True)
         line.addWidget(self.more)
         line.addStretch()
@@ -216,7 +246,7 @@ class FormulaPage:
 
     def set_details(self, opened):
         self.explanation.setVisible(opened)
-        self.more.setText("Скрыть" if opened else "Подробнее")
+        self.more.setText("Скрыть" if opened else "Как это работает")
 
     def recalculate(self):
         f = self.fields
@@ -250,9 +280,7 @@ class FormulaPage:
             table = {0: [q]}
             update(table, 0, 0, r, future, 1, alpha, gamma)
             self.result = table[0][0]
-            calculation = f"{fmt(q)} + {fmt(alpha)} · ({fmt(r)} + {fmt(gamma)} · {fmt(future)} − ({fmt(q)}))"
             answer = f"Новое Q   {fmt(self.result, 4)}"
-            detail = f"Цель  {fmt(r + gamma * future, 3)}      Изменение Q  {fmt(self.result - q, 4, True)}"
         elif i == 1:
             hit = 1 - value("hit")
             adjust("phones", hit, 17 + hit)
@@ -310,6 +338,25 @@ class FormulaPage:
             )
             answer = f"С дисконтом   {fmt(self.result, 4)}"
             detail = f"Сумма за три шага без дисконта   {fmt(sum(rewards))}"
+        if i == 0:
+            goal = r + gamma * future
+            error = goal - q
+            calculation = (
+                f"Цель  =  {fmt(r)} + {fmt(gamma)} × {fmt(future)}  =  {fmt(goal,3)}\n\n"
+                f"Ошибка  =  {fmt(goal,3)} − ({fmt(q)})  =  {fmt(error,3)}\n\n"
+                f"Поправка  =  {fmt(alpha)} × ({fmt(error,3)})  =  {fmt(alpha*error,4)}"
+            )
+            detail = f"Новая оценка = {fmt(q)} + ({fmt(alpha*error,4)})"
+        explanations = [
+            "Шаг обучения α определяет, какую долю ошибки исправит агент.",
+            "Каждый пропуск уменьшает награду на величину штрафа.",
+            "Ученик получает столько, на сколько изменился его балл.",
+            "Без истории проверок обеим возможностям отводится по 50%.",
+            "С этой вероятностью агент выбирает действие случайно.",
+            "Агент учитывает, достигла ли уверенность порога 60%.",
+            "Чем позже получена награда, тем меньше её вес.",
+        ]
+        self.explain_result.setText(explanations[i])
         self.substitution.setText(calculation)
         self.answer.setText(answer)
         self.detail.setText(detail)

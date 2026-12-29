@@ -132,3 +132,67 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(t.study.episodes, 1)
         self.assertTrue(w.mode.isEnabled())
         self.assertTrue(w.group.button(0).isEnabled())
+
+    def test_stable_playback_layout(self):
+        from model import Room
+        from replay import Replay
+
+        w = self.w
+        c = w.classroom
+        w.resize(1024, 680)
+        w.group.button(0).click()
+        c.reset()
+        for _ in range(4):
+            self.app.processEvents()
+        before = c.board.geometry()
+        for step in range(100):
+            if step in (5, 19):
+                c.teacher_button.click()
+                c.pupil_button.click()
+            c.single()
+            self.app.processEvents()
+            self.assertEqual(before, c.board.geometry())
+        pair = Replay(w, [Room(3), Room(4)], ["Первый", "Второй"], 0)
+        pair.resize(1060, 620)
+        pair.show()
+        try:
+            for _ in range(3):
+                self.app.processEvents()
+            bounds = [v[0].geometry() for v in pair.views]
+            for i in range(1, 101):
+                pair.position.setValue(i)
+                self.app.processEvents()
+                self.assertEqual(bounds, [v[0].geometry() for v in pair.views])
+        finally:
+            pair.close()
+            c.reset()
+
+    def test_dropdown_and_numeric_geometry(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        w = self.w
+        w.group.button(0).click()
+        for field in [w.mode, w.classroom.speed, w.classroom.student]:
+            field.showPopup()
+            self.app.processEvents()
+            view = field.view()
+            popup = view.window()
+            self.assertTrue(popup.isVisible())
+            self.assertFalse(popup.mask().contains(QPoint(0, 0)))
+            self.assertTrue(popup.mask().contains(popup.rect().center()))
+            self.assertLessEqual(popup.height(), 330)
+            QTest.keyClick(view, Qt.Key.Key_Escape)
+            field.hidePopup()
+        w.group.button(4).click()
+        w.resize(1366, 768)
+        for i in range(7):
+            w.formulas.select(i)
+            self.app.processEvents()
+            for field in w.formulas.fields.values():
+                self.assertLessEqual(
+                    field.width(), 150 if isinstance(field, QAbstractSpinBox) else 240
+                )
+        w.formulas.select(0)
+        w.group.button(0).click()

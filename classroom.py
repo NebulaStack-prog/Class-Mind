@@ -5,13 +5,15 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QProgressBar,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from model import ACTIONS, QUESTIONS, SIZE, STRATEGIES, Study
 from theme import icon
-from view import BLUE, FAINT, GOLD, INK, RED, Classroom
+from view import MINT, RED, BLUE, FAINT, GOLD, INK, Classroom
 from widgets import (
     LEFT,
     RIGHT,
@@ -23,7 +25,6 @@ from widgets import (
     label,
     pane,
     row,
-    rule,
     tag,
 )
 
@@ -47,16 +48,16 @@ class ClassroomPage(QObject):
             "Выберите ученика за партой. Луч указывает следующую проверку, полоски – последние ответы."
         )
         left.addWidget(self.board, 1)
-        self.controls = row(left, 8)
-        self.play = button("Запустить", self.toggle, True)
+        strip = pane(left, 10)
+        strip.parentWidget().setFixedHeight(64)
+        self.controls = row(strip, 8)
+        self.play = button("Старт", self.toggle, True)
         self.step = button("Следующий вопрос", self.single)
         self.replay = button("Сначала", self.reset)
         self.speed = combo(["1×", "2×", "5×", "20×"])
         self.speed.setAccessibleName("Скорость симуляции")
-        self.speed.setToolTip("Скорость симуляции")
         self.speed.currentIndexChanged.connect(self.change_speed)
-        self.speed.setFixedWidth(78)
-        self.controls.addStretch()
+        self.speed.setToolTip("Скорость показа")
         for w, tip in [
             (self.play, "Запустить или приостановить   Ctrl+Enter"),
             (self.step, "Следующий вопрос   Ctrl+→"),
@@ -64,16 +65,29 @@ class ClassroomPage(QObject):
         ]:
             w.setToolTip(tip)
             w.setAccessibleName(w.text())
-            self.controls.addWidget(w)
+            self.controls.addWidget(w, 1)
         self.controls.addWidget(self.speed)
-        self.controls.addStretch()
-        info = pane(self.layout, 16)
-        self.panel = info.parentWidget()
+        self.controls.setStretch(0, 1)
+        self.controls.setStretch(2, 1)
+        for control in (self.play, self.step, self.replay, self.speed):
+            control.setFixedHeight(42)
+        self.speed.setFixedWidth(86)
+        # Keep changing text and scrollbars inside a separate column.
+        self.side = QScrollArea()
+        self.side.setWidgetResizable(True)
+        self.side.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.layout.addWidget(self.side)
+        container = QWidget()
+        self.side.setWidget(container)
+        column = QVBoxLayout(container)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(12)
+        info = pane(column, 14)
         self.info = info
         line = row(info)
-        line.addWidget(label("Вопрос", 15, INK, True))
+        line.addWidget(label("Вопрос", 16, INK, True))
         line.addStretch()
-        self.status = label("", 15, INK, True)
+        self.status = label("", 15, MINT, True)
         line.addWidget(self.status)
         self.bar = QProgressBar()
         self.bar.setRange(0, QUESTIONS)
@@ -82,30 +96,34 @@ class ClassroomPage(QObject):
         self.bar.setAccessibleName("Завершено вопросов")
         info.addWidget(self.bar)
         self.numbers = []
+        stats = row(info, 6)
         for caption, tip in [
-            ("Средний балл", "Среднее по всем 18 ученикам, выбывшие получают ноль."),
-            ("Обнаружения", "Число обнаруженных попыток, включая предупреждения."),
+            ("Ср. балл", "Среднее по всем 18 ученикам, выбывшие получают ноль."),
+            ("Поимки", "Число обнаруженных попыток, включая предупреждения."),
             ("Выбыло", "Участники, получившие второе замечание."),
         ]:
-            line = row(info)
-            text = label(caption, 14, FAINT)
+            line = QVBoxLayout()
+            line.setSpacing(2)
+            stats.addLayout(line, 1)
+            text = label(caption, 12, FAINT)
             text.setToolTip(tip)
-            line.addWidget(text)
-            line.addStretch()
-            value = label("0", 15, INK, True)
+            value = label("0", 21, (INK, GOLD, RED)[len(self.numbers)], True)
             value.setToolTip(tip)
             self.numbers.append(value)
             line.addWidget(value)
-        rule(info)
+            line.addWidget(text)
+        info = pane(column, 14)
         self.teacher_button = self.disclosure(info, "Преподаватель")
-        self.target = label("", 14, INK)
+        self.target = label("", 14, GOLD, True)
+        self.target.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         info.addWidget(self.target)
         self.teacher_detail = label("", 13, FAINT)
         info.addWidget(self.teacher_detail)
         self.teacher_detail.hide()
-        self.teacher_detail.setMinimumHeight(98)
+        self.teacher_detail.setFixedHeight(112)
         self.teacher_button.toggled.connect(self.teacher_detail.setVisible)
-        rule(info)
+        info = pane(column, 14)
+        column.setStretch(2, 1)
         self.pupil_button = self.disclosure(info, "Ученик")
         self.student = combo(
             [f"Ученик {i + 1:02}   Парта {i // 2 + 1}" for i in range(SIZE)]
@@ -121,7 +139,7 @@ class ClassroomPage(QObject):
         self.q_values = label("", 13, FAINT)
         info.addWidget(self.q_values)
         self.q_values.hide()
-        self.q_values.setMinimumHeight(34)
+        self.q_values.setFixedHeight(38)
         self.pupil_button.toggled.connect(self.q_values.setVisible)
         self.history = grid(["Вопрос", "Ответ", "Балл"], 0, left=(1,))
         header = self.history.horizontalHeader()
@@ -132,7 +150,7 @@ class ClassroomPage(QObject):
         self.history.setColumnWidth(2, 53)
         self.history.verticalHeader().setDefaultSectionSize(28)
         self.history.setAccessibleName("Последние ответы ученика")
-        self.history.setMinimumHeight(72)
+        self.history.setMinimumHeight(104)
         self.history.setVerticalScrollMode(self.history.ScrollMode.ScrollPerPixel)
         info.addWidget(self.history, 1)
         self.legend = row(info, 10)
@@ -159,16 +177,25 @@ class ClassroomPage(QObject):
     def compact(self, small: bool):
         pad = 8 if small else 14
         self.layout.setContentsMargins(pad, pad, pad, pad)
-        self.panel.setFixedWidth(296 if small else 328)
+        self.side.setFixedWidth(276 if small else 336)
         self.info.setContentsMargins(pad, pad, pad, pad)
         self.info.setSpacing(6 if small else 10)
         self.layout.setSpacing(8 if small else 12)
-        self.play.setFixedWidth(104 if small else 128)
-        self.step.setText("" if small else "Следующий вопрос")
+        narrow = self.layout.parentWidget().window().width() < 810
+        for b in (self.step, self.play, self.replay):
+            b.setStyleSheet(
+                "padding:3px;font-size:12px"
+                if narrow
+                else "padding:5px;font-weight:600"
+            )
+        self.speed.setFixedWidth(78 if narrow else 86)
+        self.speed.setStyleSheet("padding-left:6px;font-size:12px" if narrow else "")
+        self.controls.setStretch(0, 4 if narrow else 1)
+        self.controls.setStretch(2, 3 if narrow else 1)
+        self.step.setText("Шаг" if narrow else "Далее" if small else "Следующий вопрос")
+        self.controls.setStretch(1, 2 if narrow else 1 if small else 2)
+        self.replay.setText("Заново" if small else "Сначала")
         self.step.setIcon(icon("next"))
-        self.step.setFixedWidth(52 if small else 210)
-        self.replay.setFixedWidth(42 if small else 116)
-        self.replay.setText("" if small else "Сначала")
         self.replay.setIcon(icon("reset"))
 
     def build_people(self, page):
@@ -183,7 +210,7 @@ class ClassroomPage(QObject):
             ("Сам", "Самостоятельные ответы."),
             ("Телефон", "Число ответов с телефоном."),
             ("Проверки", "Сколько раз ученика проверили."),
-            ("Обнаружения", "Сколько попыток с телефоном обнаружено."),
+            ("Поимки", "Сколько попыток с телефоном обнаружено."),
             ("Балл", "Текущий балл, при выбытии обнуляется."),
             ("Статус", "Состояние участника на текущем шаге."),
         ]
@@ -207,9 +234,11 @@ class ClassroomPage(QObject):
             values = (
                 f"{i + 1:02}",
                 f"{s.skill:.0%}",
-                f"{r.confidence[i]:.0%}"
-                if r.variant & 1 and s.status == "Пишет"
-                else "–",
+                (
+                    f"{r.confidence[i]:.0%}"
+                    if r.variant & 1 and s.status == "Пишет"
+                    else "–"
+                ),
                 s.switches,
                 s.answered,
                 s.answered - s.phones,
@@ -287,7 +316,12 @@ class ClassroomPage(QObject):
         r = self.room
         running = self.timer.isActive()
         self.board.sync(running, self.timer.interval())
-        self.play.setText("Пауза" if running else "Запустить")
+        self.play.setText(
+            "Пауза"
+            if running
+            else "Повторить" if r.done else "Продолжить" if r.time else "Старт"
+        )
+        self.play.setIcon(icon("pause" if running else "play", "#092a24"))
         self.play.setAccessibleName(self.play.text())
         self.step.setEnabled(not r.done)
         self.bar.setValue(r.time)
@@ -312,7 +346,7 @@ class ClassroomPage(QObject):
                 if p.strategy >= 0
                 else ("По оценке Q" if r.teacher_rl else "Случайный выбор")
             )
-            self.target.setText(f"Ученик {p.target + 1:02}   {rule_name}")
+            self.target.setText(f"Ученик {p.target + 1:02}  ·  {rule_name}")
         else:
             self.target.setText("Контрольная завершена")
         lines = [f"Сумма наград   {fmt(r.reward, 3)}"]
