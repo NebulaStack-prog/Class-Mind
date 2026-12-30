@@ -152,7 +152,42 @@ def scenery():
     return bg
 
 
-def head(p, x, y, i, front=False):
+# Portraits share a centre and use the same palette as the rear view.
+_FRONT = (
+    "....######....",
+    "..##hhhhhh##..",
+    ".#hhllllhhhh#.",
+    ".#hllhhhhhhh#.",
+    "#hhhhhhhhhhhh#",
+    "#hhhsshhsshhh#",
+    "#hhsssssssshh#",
+    "#hssssssssssh#",
+    "#hss#ssss#ssh#",
+    "#hss#ssss#ssh#",
+    ".#ssssssssss#.",
+    "..#sssmmsss#..",
+    "...#ssssss#...",
+    "....######....",
+)
+_PROFILE = (
+    "....######....",
+    "..##hhhhhh##..",
+    ".#hhllllhhhh#.",
+    ".#hllhhhhhhh#.",
+    "#hhhhhhhhhhhh#",
+    "#hhhhhhhsshhh#",
+    "#hhhhhhssssss#",
+    "#hhhhhhsssss#.",
+    "#hhhsshsss#s#.",
+    "#hhhssshss#s#.",
+    ".#hhhsssssss#.",
+    "..#hhhsssmss#.",
+    "...###sssss#..",
+    "......#####...",
+)
+
+
+def head(p, x, y, i, front=False, *, side=0):
     base, shine = [
         ("#422a28", "#654034"),
         ("#382b32", "#50404a"),
@@ -163,6 +198,25 @@ def head(p, x, y, i, front=False):
         ("#663732", "#915145"),
     ][i % 7]
     skin = ("#edb584", "#ba7857", "#edc497", "#d89668")[i % 4]
+    if side or front:
+        p.save()
+        p.translate(x, y)
+        if side < 0:
+            p.scale(-1, 1)
+        if side and i % 3 == 1:
+            # Hair is behind the skull, on the side opposite the nose.
+            panel(p, -10, -2, 6, 6, base)
+            box(p, -9, -1, 2, 1, shine)
+        elif i % 3 == 2:
+            for offset in ((-7,) if side else (-7, 4)):
+                panel(p, offset, 2, 4, 6, base)
+        palette = {"#": EDGE, "s": skin, "m": "#803e38", "h": base, "l": shine}
+        for row, pixels in enumerate(_PROFILE if side else _FRONT):
+            for col, key in enumerate(pixels):
+                if key != ".":
+                    box(p, col - 7, row - 6, 1, 1, palette[key])
+        p.restore()
+        return
     for dx, dy, w, h, c in [
         (-5, -6, 10, 14, EDGE),
         (-7, -4, 14, 10, EDGE),
@@ -173,13 +227,7 @@ def head(p, x, y, i, front=False):
         (-5, -2, 3, 2, shine),
     ]:
         box(p, x + dx, y + dy, w, h, c)
-    if front:
-        box(p, x - 4, y, 9, 6, skin)
-        for k in (-3, 2):
-            box(p, x + k, y + 1, 1, 2, EDGE)
-        box(p, x - 2, y - 1, 2, 2, base)
-        box(p, x, y + 4, 2, 1, "#985446")
-    elif i % 3 == 1:
+    if i % 3 == 1:
         panel(p, x - 3, y + 2, 7, 7, base)
         box(p, x - 1, y + 3, 3, 1, shine)
     elif i % 3 == 2:
@@ -187,7 +235,7 @@ def head(p, x, y, i, front=False):
             box(p, x + k, y + 3, 3, 5, base)
 
 
-def pupil(p, x, y, i, s, t, selected, confidence):
+def pupil(p, x, y, i, s, t, selected, confidence, *, look=None):
     p.save()
     p.translate(x, y)
     active = s.status == "Пишет"
@@ -233,12 +281,17 @@ def pupil(p, x, y, i, s, t, selected, confidence):
             box(p, 10, 4 + move, 3, 3, "#f2bd8c")
         else:
             box(p, -11, -4 + move, 2, 5, "#384966")
-        head(
-            p,
-            -2 if reading else move if s.action == 1 else 0,
-            move - 1 if reading else move,
-            i,
-        )
+        if look is not None:
+            dx, dy = look
+            side = (1 if dx > 0 else -1) if abs(dx) > abs(dy) else 0
+            head(p, side, -3, i, dy > 0, side=side)
+        else:
+            head(
+                p,
+                -2 if reading else move if s.action == 1 else 0,
+                move - 1 if reading else move,
+                i,
+            )
         if reading and confidence < 0.60:
             for z in range(3):
                 box(p, -9 + z * 3, -12 - (int(phase + z) % 2), 2, 2, "#fff5cf")

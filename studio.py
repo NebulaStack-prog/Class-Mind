@@ -119,9 +119,9 @@ class Board(QWidget):
                     t,
                     self.index == i,
                     0.35 if s.phase == "Думает" else None,
+                    look=(x - u, y - v) if s.phase == "Смотрит" else None,
                 )
                 if s.phase == "Смотрит":
-                    head(p, 3 if x > u else -3, -4, i, y > v)
                     box(p, -4, -16, 8, 2, MINT)
                 if s.status != "Удалён":
                     box(p, -6, 12, 12, 2, EDGE)
@@ -144,10 +144,7 @@ class Board(QWidget):
                 box(p, 0, -4, 1, 4, "#29293b")
             else:
                 box(p, dx * 5, -6, 2, 5, "#ba5954")
-            head(p, dx * 2, -13, 7, dy > 0)
-            if dx:
-                box(p, dx * 7 - 1, -14, 3, 6, "#d89668")
-                box(p, dx * 7, -13, 1, 2, EDGE)
+            head(p, dx, -13, 7, dy > 0, side=dx)
 
 
 def heading(t):
