@@ -30,6 +30,7 @@ from widgets import (
 
 
 class ClassroomPage(QObject):
+    inline_details = False
     board_type = Classroom
     picked = Signal()
 
@@ -114,18 +115,27 @@ class ClassroomPage(QObject):
             line.addWidget(value)
             line.addWidget(text)
         info = pane(column, 14)
-        self.teacher_button = self.disclosure(info, "Преподаватель")
+        if self.inline_details:
+            info.addWidget(label("Преподаватель", 15, INK, True))
+        else:
+            self.teacher_button = self.disclosure(info, "Преподаватель")
         self.target = label("", 14, GOLD, True)
         self.target.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         info.addWidget(self.target)
-        self.teacher_detail = label("", 13, FAINT)
-        info.addWidget(self.teacher_detail)
-        self.teacher_detail.hide()
-        self.teacher_detail.setFixedHeight(112)
-        self.teacher_button.toggled.connect(self.teacher_detail.setVisible)
+        if self.inline_details:
+            self.teacher_stats = self.statistics(info, ("Проверок", "Пропусков", "Награда"))
+        else:
+            self.teacher_detail = label("", 13, FAINT)
+            info.addWidget(self.teacher_detail)
+            self.teacher_detail.hide()
+            self.teacher_detail.setFixedHeight(112)
+            self.teacher_button.toggled.connect(self.teacher_detail.setVisible)
         info = pane(column, 14)
         column.setStretch(2, 1)
-        self.pupil_button = self.disclosure(info, "Ученик")
+        if self.inline_details:
+            info.addWidget(label("Ученик", 15, INK, True))
+        else:
+            self.pupil_button = self.disclosure(info, "Ученик")
         self.student = combo(
             [f"Ученик {i + 1:02}   Парта {i // 2 + 1}" for i in range(SIZE)]
         )
@@ -137,11 +147,16 @@ class ClassroomPage(QObject):
         line.addWidget(self.state)
         line.addStretch()
         line.addWidget(self.score)
-        self.q_values = label("", 13, FAINT)
-        info.addWidget(self.q_values)
-        self.q_values.hide()
-        self.q_values.setFixedHeight(38)
-        self.pupil_button.toggled.connect(self.q_values.setVisible)
+        if self.inline_details:
+            self.observation = label("", 13, FAINT)
+            info.addWidget(self.observation)
+            self.pupil_stats = self.statistics(info, ("Проверок", "Навык", "Риск"))
+        else:
+            self.q_values = label("", 13, FAINT)
+            info.addWidget(self.q_values)
+            self.q_values.hide()
+            self.q_values.setFixedHeight(38)
+            self.pupil_button.toggled.connect(self.q_values.setVisible)
         self.history = grid(["Вопрос", "Ответ", "Балл"], 0, left=(1,))
         header = self.history.horizontalHeader()
         for j, width in [(0, 67), (2, 53)]:
@@ -161,6 +176,21 @@ class ClassroomPage(QObject):
         self.board.picked.connect(self.student.setCurrentIndex)
         self.student.currentIndexChanged.connect(self.inspect)
         self.build_people(people_page)
+
+    @staticmethod
+    def statistics(layout, names):
+        stats = row(layout, 4)
+        values = []
+        for name in names:
+            column = QVBoxLayout()
+            column.setSpacing(1)
+            stats.addLayout(column, 1)
+            column.addWidget(label(name, 12, FAINT))
+            value = label("0", 15, INK, True)
+            value.setAccessibleName(name)
+            column.addWidget(value)
+            values.append(value)
+        return values
 
     @staticmethod
     def disclosure(layout, name):

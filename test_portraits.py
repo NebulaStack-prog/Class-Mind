@@ -43,3 +43,21 @@ class Portraits(unittest.TestCase):
             board.grab()
             self.assertEqual(pupils.call_count, 18)
             self.assertEqual(teacher.call_count, 1)
+
+    def test_equal_eyes_at_fractional_zoom(self):
+        for zoom in (1.3, 1.56, 1.78, 1.9, 2.1, 2.45, 2.76):
+            for shift in (0.0, 0.3, 0.8):
+                frame = QImage(80, 80, QImage.Format.Format_ARGB32)
+                frame.fill(0)
+                with QPainter(frame) as painter:
+                    painter.translate(40 + shift, 40 + shift)
+                    painter.scale(zoom, zoom)
+                    view.head(painter, 0, 0, 7, True)
+                center = round(40 + shift)
+                y = center + round(3 * zoom)
+                for distance in range(round(4 * zoom)):
+                    left = frame.pixelColor(center - distance - 1, y)
+                    right = frame.pixelColor(center + distance, y)
+                    self.assertEqual(left, right, (zoom, shift, distance))
+                eye = frame.pixelColor(center + round(2.5 * zoom - .5), y)
+                self.assertEqual(eye.name(), view.EDGE)

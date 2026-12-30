@@ -16,7 +16,6 @@ from PySide6.QtCore import Qt, QPointF, QRectF, QElapsedTimer, Signal
 from PySide6.QtGui import QPainter, QPainterPath, QPen, QColor
 from PySide6.QtWidgets import QApplication, QWidget
 from theme import icon
-from widgets import label
 from view import (
     scenery,
     box,
@@ -160,6 +159,7 @@ STRATEGIES = ("По прогнозу", "Давность проверки", "Ч�
 
 class Audience(ClassroomPage):
     board_type = Board
+    inline_details = True
 
     def __init__(self, page, people):
         self.elapsed = QElapsedTimer()
@@ -177,14 +177,26 @@ class Audience(ClassroomPage):
         self.people.horizontalHeaderItem(2).setToolTip("Внимательность ученика")
         self.people.horizontalHeaderItem(3).setText("Попытки")
         self.people.horizontalHeaderItem(3).setToolTip("Все обращения к телефону")
-        self.q_values.setFixedHeight(64)
+        self.history.setMinimumHeight(76)
+        self.history.verticalHeader().setDefaultSectionSize(25)
+        self.side.widget().layout().setSpacing(8)
+        self.observation.setToolTip("Последнее наблюдение ученика. Через пять секунд оно устаревает.")
+        self.pupil_stats[0].setToolTip("Сколько раз преподаватель проверил этого ученика")
         self.history.horizontalHeaderItem(1).setText("Действие")
-        self.last_event = label("", 12, GOLD)
-        self.info.addWidget(self.last_event)
 
     def compact(self, small):
         super().compact(small)
         self.step.setText("Шаг" if small else "Секунда")
+        height = self.layout.parentWidget().window().height()
+        compact = height < 720
+        pad = 7 if compact else 11
+        column = self.side.widget().layout()
+        for index in range(3):
+            block = column.itemAt(index).widget().layout()
+            block.setContentsMargins(pad, pad, pad, pad)
+            block.setSpacing(4 if compact else 7)
+        self.history.setMinimumHeight(56 if height < 610 else 76)
+        self.history.setMaximumHeight(min(235, max(130, height - 540)))
 
     def change_speed(self):
         self.timer.setInterval(25)
@@ -233,24 +245,18 @@ class Audience(ClassroomPage):
         score, attempts, hits, missed, out = r.metrics()
         for l, v in zip(self.numbers, [f"{score:.1f}", str(hits), str(out)]):
             l.setText(v)
-        if r.events:
-            t, i, event = r.events[0]
-            self.last_event.setText(f"{clock(t)}   № {i+1:02}   {event}")
-        else:
-            self.last_event.setText(f"Серия {r.seed}    ·    {self.study.episodes} эп.")
         who = "–" if r.checked is None else f"№ {r.checked+1:02}"
         self.target.setText(
             f"{STRATEGIES[r.strategy]}   ·   {who}" if r.time else "До первой проверки"
         )
         q = r.policy.teacher.get(r.teacher_state, [0] * 3)
-        self.teacher_detail.setText(
-            f"Проверок   {sum(r.checks)}\nПропусков   {missed}\nНаграда   {hits-.05*missed:.2f}\n"
-            + (
-                "Q   " + "   ".join(f"{v:.2f}" for v in q)
-                if r.policy.mode in "CD"
-                else "Фиксированная стратегия"
-            )
+        self.target.setToolTip(
+            "Q по стратегиям   " + " / ".join(f"{v:.2f}" for v in q)
+            if r.policy.mode in "CD" else "Фиксированная стратегия"
         )
+        self.teacher_stats[0].setText(str(sum(r.checks)))
+        self.teacher_stats[1].setText(str(missed))
+        self.teacher_stats[2].setText(f"{hits - .05 * missed:.2f}")
         self.inspect()
 
     def inspect(self):
@@ -270,9 +276,11 @@ class Audience(ClassroomPage):
             if ago > 5
             else ("В секторе" if s.near else "Вне сектора") + f" · {ago} с назад"
         )
-        self.q_values.setText(
-            f"Q сам / телефон    {q[0]:.2f} / {q[1]:.2f}\n{signal}\nНавык {s.skill:.0%}    Риск {s.risk:.0%}"
-        )
+        self.observation.setText("Взгляд  ·  " + signal)
+        self.pupil_stats[0].setText(str(r.checks[i]))
+        self.pupil_stats[1].setText(f"{s.skill:.0%}")
+        self.pupil_stats[2].setText(f"{s.risk:.0%}")
+        self.state.setToolTip(f"Q сам / телефон   {q[0]:.2f} / {q[1]:.2f}")
         self.history.setRowCount(len(s.answers))
         for row, (n, action, points) in enumerate(reversed(s.answers)):
             for j, v in enumerate(

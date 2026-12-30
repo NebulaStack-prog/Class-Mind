@@ -162,8 +162,8 @@ _FRONT = (
     "#hhhsshhsshhh#",
     "#hhsssssssshh#",
     "#hssssssssssh#",
-    "#hss#ssss#ssh#",
-    "#hss#ssss#ssh#",
+    "#hssssssssssh#",
+    "#hssssssssssh#",
     ".#ssssssssss#.",
     "..#sssmmsss#..",
     "...#ssssss#...",
@@ -201,6 +201,13 @@ def head(p, x, y, i, front=False, *, side=0):
     if side or front:
         p.save()
         p.translate(x, y)
+        # Anchor the portrait to the physical pixel grid, including display scaling.
+        transform = p.deviceTransform()
+        sx, sy = transform.m11(), transform.m22()
+        p.translate(
+            (round(transform.dx()) - transform.dx()) / sx,
+            (round(transform.dy()) - transform.dy()) / sy,
+        )
         if side < 0:
             p.scale(-1, 1)
         if side and i % 3 == 1:
@@ -215,6 +222,15 @@ def head(p, x, y, i, front=False, *, side=0):
             for col, key in enumerate(pixels):
                 if key != ".":
                     box(p, col - 7, row - 6, 1, 1, palette[key])
+        if not side:
+            # Round once for both eyes. Independent rounding makes one eye narrower.
+            width = max(1, round(sx))
+            offset = max(1, round(2.5 * sx - width / 2))
+            top, height = round(2 * sy), max(1, round(2 * sy))
+            for left in (-offset - width, offset):
+                p.fillRect(
+                    QRectF(left / sx, top / sy, width / sx, height / sy), QColor(EDGE)
+                )
         p.restore()
         return
     for dx, dy, w, h, c in [
