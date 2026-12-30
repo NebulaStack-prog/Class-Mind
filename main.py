@@ -30,6 +30,7 @@ from widgets import button, combo, label
 
 
 class App(QWidget):
+    additional_tabs = ()
     version = VERSION
     room_page = ClassroomPage
     training_page = TrainingPage
@@ -65,7 +66,13 @@ class App(QWidget):
         shell.addWidget(self.tabs)
         self.pages = []
         self.group = QButtonGroup(self)
-        names = ("Аудитория", "Ученики", "Обучение", "Эксперименты", "Формулы")
+        names = (
+            "Аудитория",
+            "Ученики",
+            "Обучение",
+            "Эксперименты",
+            "Формулы",
+        ) + self.additional_tabs
         for i, name in enumerate(names):
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
@@ -139,16 +146,20 @@ class App(QWidget):
 
     def arrange(self):
         width = self.width()
-        narrow = width < 1170
+        narrow = width < 1170 + 120 * len(self.additional_tabs)
         self.brand.setVisible(not narrow)
         self.mark.setVisible(width >= 900)
         self.top.setSpacing(2 if narrow else 6)
         self.top.setContentsMargins(6 if narrow else 18, 8, 6 if narrow else 18, 8)
         self.mode.setVisible(self.tabs.currentIndex() < 3)
-        self.mode.setFixedWidth(226 if width < 900 else 251)
+        self.mode.setFixedWidth(
+            205
+            if width < 1000 and self.additional_tabs
+            else 226 if width < 900 else 251
+        )
         self.training.compact(width < 970)
         for tab, glyph in zip(
-            self.group.buttons(), ("class", "people", "chart", "lab", "math")
+            self.group.buttons(), ("class", "people", "chart", "lab", "math", "people")
         ):
             tab.setIcon(
                 icon(glyph, MINT if tab.isChecked() else "#b1bfda")

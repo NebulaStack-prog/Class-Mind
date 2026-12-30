@@ -27,7 +27,7 @@ class Desktop2(unittest.TestCase):
 
     def test_pages(self):
         w = self.w
-        self.assertEqual(w.tabs.count(), 5)
+        self.assertEqual(w.tabs.count(), 6)
         for _ in range(60):
             w.classroom.single()
         w.tabs.setCurrentIndex(1)

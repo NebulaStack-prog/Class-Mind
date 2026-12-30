@@ -3,6 +3,7 @@
 import sys
 import math
 from main import App
+from social_page import SocialPage
 from classroom import ClassroomPage
 from training import TrainingPage
 from experiments import ExperimentPage, Run, Plan, ROOT, METRICS
@@ -481,6 +482,16 @@ class Experiments(ExperimentPage):
 
 
 class Studio(App):
+    additional_tabs = ("Пары",)
+
+    def __init__(self):
+        super().__init__()
+        self.social = SocialPage(self.pages[5])
+
+    def closeEvent(self, event):
+        self.social.shutdown()
+        super().closeEvent(event)
+
     formula_page = SpatialFormulas
     version = "2.0"
     room_page = Audience
