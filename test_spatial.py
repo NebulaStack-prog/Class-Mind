@@ -5,7 +5,7 @@ from spatial import Room, Policy, LIMIT, COUNT, SEATS, position
 
 class SpatialTests(unittest.TestCase):
     def test_matched_inputs(self):
-        a, b = [Room(Policy(m), 4, 7) for m in "DE"]
+        a, b = [Room(Policy(m), 4, 7) for m in "DB"]
         self.assertEqual(a.hard, b.hard)
         for x, y in zip(a.students, b.students):
             self.assertEqual(x.draws, y.draws)
@@ -13,7 +13,7 @@ class SpatialTests(unittest.TestCase):
         self.assertNotEqual(a.hard, Room(Policy("D"), 4, 7, True).hard)
 
     def test_training_and_frozen_replay(self):
-        for m in "DE":
+        for m in "DB":
             p = Policy(m)
             for i in range(3):
                 Room(p, 3, i, True).run()
@@ -44,7 +44,7 @@ class SpatialTests(unittest.TestCase):
 
     def test_consequences(self):
         for warned in [False, True]:
-            a = Room(Policy("E"))
+            a = Room(Policy("B"))
             a.step()
             self.assertIsNotNone(a.checked)
             s = a.students[a.checked]

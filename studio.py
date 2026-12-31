@@ -336,15 +336,25 @@ class Audience(ClassroomPage):
 
 class Training(TrainingPage):
     study_type = Study
+    legacy_options = False
 
     def __init__(self, page, mode, open_lab):
         super().__init__(page, mode, open_lab)
-        for i, title in enumerate(
-            ["Без сигналов", "Взгляд ученика", "Прогноз учителя", "Полная"]
-        ):
-            self.variant.setItemText(i, title)
         self.episodes.setValue(60)
-        self.research_btn.setText("Лаборатория 1.0")
+        header = self.table.horizontalHeader()
+        header.setMinimumSectionSize(82)
+        self.table.setColumnWidth(0, 174)
+        self.table.setStyleSheet(
+            "QTableWidget, QHeaderView::section {font-size:13px}"
+            "QHeaderView::section {padding:4px}"
+        )
+        self.research_btn.setText("Web версия")
+        self.research_btn.setStyleSheet(
+            "QPushButton {color:#b4d2ff;background:#21334d;border-color:#3c567c}"
+            "QPushButton:hover {background:#2c4363}"
+            "QPushButton:focus {border-color:#95b9ef}"
+            "QPushButton:disabled {color:#8393ae}"
+        )
         self.research_btn.setToolTip(
             "Исторический веб-протокол 1.0. Для 2.0 откройте «Эксперименты»."
         )
@@ -352,8 +362,17 @@ class Training(TrainingPage):
             "Ожидаемая доля телефонов при случайной проверке внутри сектора."
         )
 
+    def clear_results(self, caption):
+        super().clear_results(caption)
+        # Keep the graph selectable while the four policies are being trained.
+        for i in range(self.mode.count()):
+            self.table.setItem(i, 0, cell(self.mode.itemText(i), INK, LEFT))
+        self.table.setEnabled(True)
+        self.table.selectRow(self.mode.currentIndex())
+
     def graph(self):
         super().graph()
+        self.window.setText(f"{self.mode.currentText()}   ·   {self.window.text()}")
         if self.rows:
             self.audit.setToolTip(
                 "Охват – число проверенных учеников. Повторы – доля проверок того же места на соседних секундах."
@@ -435,7 +454,7 @@ class Experiments(ExperimentPage):
     save_records = staticmethod(export_csv)
 
     def compare_records(self, records, n, index):
-        before, base = [(0, "D"), (n, "E"), (n, "fixed_on_D")][index]
+        before, base = [(0, "D"), (n, "B"), (n, "fixed_on_D")][index]
         result = {}
         for metric, _, _ in self.measures:
             left = [r[before][base][metric] for _, r in records]
@@ -480,7 +499,7 @@ class Experiments(ExperimentPage):
         return tuple(
             ReplayRoom(p, seed, 1)
             for p in (
-                [Policy("D"), options["E"], options["fixed_on_D"]][index],
+                [Policy("D"), options["B"], options["fixed_on_D"]][index],
                 options["D"],
             )
         )
@@ -488,6 +507,8 @@ class Experiments(ExperimentPage):
 
 class Studio(App):
     additional_tabs = ("Пары",)
+    mode_tabs = (0,)
+    modes = ("A · Без обучения", "B · Учатся ученики", "C · Учится учитель", "D · Учатся все")
 
     def __init__(self):
         super().__init__()

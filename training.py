@@ -32,6 +32,7 @@ COLUMNS = (
 
 class TrainingPage(QObject):
     study_type = Study
+    legacy_options = True
     changed = Signal()
     busy = Signal(bool)
 
@@ -64,9 +65,11 @@ class TrainingPage(QObject):
         layout.addWidget(self.extra)
         self.opts = opts = QGridLayout(self.extra)
         opts.setContentsMargins(0, 0, 0, 0)
-        self.variant = combo(VARIANTS)
-        self.variant.setCurrentIndex(3)
-        self.variant.setAccessibleName("Модель")
+        self.variant = None
+        if self.legacy_options:
+            self.variant = combo(VARIANTS)
+            self.variant.setCurrentIndex(3)
+            self.variant.setAccessibleName("Модель")
         self.seed = spin(0, 99999, 28)
         self.seed.setAccessibleName("Начальное число")
         self.seed.setToolTip("Начальное число генератора (seed)")
@@ -74,20 +77,16 @@ class TrainingPage(QObject):
         self.reset_btn = button("Сбросить", self.new)
         self.reset_btn.setFixedWidth(114)
         self.reset_btn.setToolTip("Применить параметры и начать серию без обучения.")
-        self.more = button("Все режимы", self.more_modes)
-        self.more.setCheckable(True)
-        self.more.setFixedWidth(126)
+        if self.legacy_options:
+            self.more = button("Все режимы", self.more_modes)
+            self.more.setCheckable(True)
+            self.more.setFixedWidth(126)
         self.research_btn = button("В браузере", open_lab)
         self.research_btn.setToolTip("Открыть отдельную лабораторию в браузере.")
-        self.settings = [
-            label("Модель"),
-            self.variant,
-            label("Номер серии"),
-            self.seed,
-            self.reset_btn,
-            self.more,
-            self.research_btn,
-        ]
+        self.settings = [label("Номер серии"), self.seed, self.reset_btn, self.research_btn]
+        if self.legacy_options:
+            self.settings[:0] = [label("Модель"), self.variant]
+            self.settings.insert(-1, self.more)
         self.narrow = None
         self.compact(False)
         self.extra.hide()
@@ -114,7 +113,7 @@ class TrainingPage(QObject):
         line.addStretch()
         self.audit = label("", 13, FAINT)
         line.addWidget(self.audit)
-        self.table = grid(["Режим", *[c[0] for c in COLUMNS]], 5)
+        self.table = grid(["Режим", *[c[0] for c in COLUMNS]], mode.count())
         self.table.setAccessibleName("Оценка на отдельных тестах")
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
@@ -129,9 +128,13 @@ class TrainingPage(QObject):
         self.table.cellActivated.connect(self.pick)
         layout.addWidget(self.table)
         self.mode.currentIndexChanged.connect(self.graph)
-        self.variant.currentIndexChanged.connect(self.pending)
+        if self.variant is not None:
+            self.variant.currentIndexChanged.connect(self.pending)
         self.seed.valueChanged.connect(self.pending)
-        self.more_modes(False)
+        if self.legacy_options:
+            self.more_modes(False)
+        else:
+            self.size_table(mode.count())
         self.new()
 
     def compact(self, small):
@@ -152,7 +155,8 @@ class TrainingPage(QObject):
 
     def settings_changed(self, opened):
         if not opened:
-            self.variant.setCurrentIndex(self.study.variant)
+            if self.variant is not None:
+                self.variant.setCurrentIndex(self.study.variant)
             self.seed.setValue(self.study.seed)
         self.extra.setVisible(opened)
 
@@ -164,22 +168,28 @@ class TrainingPage(QObject):
             self.mode.view().setRowHidden(i, not enabled)
             self.table.setRowHidden(i, not enabled)
         self.more.setText("Два режима" if enabled else "Все режимы")
+        self.size_table(5 if enabled else 2)
+
+    def size_table(self, rows):
         self.table.setFixedHeight(
             self.table.horizontalHeader().sizeHint().height()
-            + (5 if enabled else 2) * self.table.verticalHeader().defaultSectionSize()
+            + rows * self.table.verticalHeader().defaultSectionSize()
             + 14
         )
 
     def pending(self):
         changed = (
-            self.variant.currentIndex() != self.study.variant
+            (self.variant is not None and self.variant.currentIndex() != self.study.variant)
             or self.seed.value() != self.study.seed
         )
         self.train.setEnabled(not changed and self.study.episodes < 90000)
         self.reset_btn.setText("Применить" if changed else "Сбросить")
 
     def new(self):
-        self.study = self.study_type(self.seed.value(), self.variant.currentIndex())
+        self.study = (
+            self.study_type(self.seed.value(), self.variant.currentIndex())
+            if self.variant is not None else self.study_type(self.seed.value())
+        )
         self.lines = [[] for _ in self.study.rooms]
         self.changed.emit()
         self.pending()

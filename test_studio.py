@@ -38,8 +38,8 @@ class Desktop2(unittest.TestCase):
             w.classroom.history.rowCount(), len(w.classroom.room.students[7].answers)
         )
         self.assertEqual(w.classroom.status.text(), clock(180))
-        w.mode.setCurrentIndex(4)
-        self.assertEqual(w.classroom.room.policy.mode, "E")
+        w.mode.setCurrentIndex(1)
+        self.assertEqual(w.classroom.room.policy.mode, "B")
         self.assertEqual(w.classroom.room.time, 0)
         for i in range(7):
             w.formulas.select(i)
@@ -75,9 +75,44 @@ class Desktop2(unittest.TestCase):
         study = Study()
         for _ in range(3):
             list(study.train_cycle())
-        for i, m in [(3, "D"), (4, "E")]:
+        for i, m in [(3, "D"), (1, "B")]:
             p = Policy(m)
             for j in range(3):
                 Room(p, 28, j, True).run()
             self.assertEqual(study.rooms[i], p)
             self.assertEqual(study.demo(i).run(), Room(p).run())
+
+    def test_training_modes_and_settings(self):
+        w = self.w
+        w.resize(960, 600)
+        w.show()
+        t = w.training
+        for index in range(w.tabs.count()):
+            w.tabs.setCurrentIndex(index)
+            self.app.processEvents()
+            self.assertEqual(w.mode.isVisible(), index == 0)
+        w.tabs.setCurrentIndex(2)
+        t.options.click()
+        self.app.processEvents()
+        self.assertEqual(w.mode.count(), 4)
+        self.assertEqual(t.table.rowCount(), 4)
+        self.assertTrue(all(not t.table.isRowHidden(i) for i in range(4)))
+        self.assertIsNone(t.variant)
+        self.assertFalse(hasattr(t, "more"))
+        self.assertEqual(t.research_btn.text(), "Web версия")
+        self.assertEqual(t.table.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(w.tabs.currentWidget().verticalScrollBar().maximum(), 0)
+        t.seed.setValue(29)
+        t.reset_btn.click()
+        t.timer.stop()
+        self.assertEqual(t.study.seed, 29)
+        self.assertEqual(t.study.variant, 3)
+        self.assertEqual([p.mode for p in t.study.rooms], list("ABCD"))
+        t.pick(1, 0)
+        self.assertEqual(w.classroom.room.policy.mode, "B")
+        self.assertTrue(t.window.text().startswith("B"))
+        list(t.study.train_cycle())
+        self.assertEqual([p.episodes for p in t.study.rooms], [1]*4)
+        self.assertEqual([bool(p.teacher) for p in t.study.rooms], [False,False,True,True])
+        self.assertEqual([any(p.tables) for p in t.study.rooms], [False,True,False,True])
+        self.assertEqual(set(w.experiments.records[0][1][0]), {"D","B","fixed_on_D"})

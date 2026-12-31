@@ -31,6 +31,8 @@ from widgets import button, combo, label
 
 class App(QWidget):
     additional_tabs = ()
+    modes = MODES
+    mode_tabs = (0, 1, 2)
     version = VERSION
     room_page = ClassroomPage
     training_page = TrainingPage
@@ -89,7 +91,7 @@ class App(QWidget):
             self.top.addWidget(tab)
         self.group.button(0).setChecked(True)
         self.top.addStretch()
-        self.mode = combo(MODES)
+        self.mode = combo(self.modes)
         policy = self.mode.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.mode.setSizePolicy(policy)
@@ -151,7 +153,7 @@ class App(QWidget):
         self.mark.setVisible(width >= 900)
         self.top.setSpacing(2 if narrow else 6)
         self.top.setContentsMargins(6 if narrow else 18, 8, 6 if narrow else 18, 8)
-        self.mode.setVisible(self.tabs.currentIndex() < 3)
+        self.mode.setVisible(self.tabs.currentIndex() in self.mode_tabs)
         self.mode.setFixedWidth(
             205
             if width < 1000 and self.additional_tabs

@@ -46,10 +46,15 @@ def wrap(a):
 @dataclass
 class Policy:
     mode: str
+
     variant: int = 3
     tables: list = field(default_factory=lambda: [{} for _ in SEATS])
     teacher: dict = field(default_factory=dict)
     episodes: int = 0
+
+    def __post_init__(self):
+        if self.mode not in ("A", "B", "C", "D"):
+            raise ValueError(f"Unknown classroom mode {self.mode}")
 
 
 @dataclass
@@ -172,7 +177,7 @@ class Room:
             )
 
     def learn(self, i, s, future):
-        if self.train and self.policy.mode in ("B", "D", "E") and s.state is not None:
+        if self.train and self.policy.mode in ("B", "D") and s.state is not None:
             update(
                 self.policy.tables[i],
                 s.state,

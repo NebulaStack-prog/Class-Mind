@@ -33,7 +33,7 @@ def summary(room):
 class Study:
     def __init__(self, seed=28, variant=3):
         self.seed, self.variant = seed, variant
-        self.rooms = [Policy(mode, variant) for mode in "ABCDE"]
+        self.rooms = [Policy(mode, variant) for mode in "ABCD"]
         self.episodes = 0
         self.curves = [[] for _ in self.rooms]
 
@@ -57,20 +57,20 @@ class Study:
                 yield i, summary(r)
 
 
-def conditions(d, e):
-    return {"D": d, "E": e, "fixed_on_D": replace(d, mode="E")}
+def conditions(d, b):
+    return {"D": d, "B": b, "fixed_on_D": replace(d, mode="B")}
 
 
 def series(
     seed, episodes, tests, notify=lambda n: None, cancel=lambda: None, preview=False
 ):
-    d, e = Policy("D"), Policy("E")
+    d, b = Policy("D"), Policy("B")
     result = {}
     for n in range(episodes + 1):
         notify(n)
         if not preview and n in (0, episodes):
             result[n] = {}
-            for name, p in conditions(d, e).items():
+            for name, p in conditions(d, b).items():
                 samples = []
                 for trial in range(1, tests + 1):
                     cancel()
@@ -80,10 +80,10 @@ def series(
                     samples.append(tuple(stats[j] for j in (7, 11, 9, 10, 8, 1, 0, 6)))
                 result[n][name] = dict(zip(MEASURES, average(samples)))
         if n < episodes:
-            for p in (d, e):
+            for p in (d, b):
                 cancel()
                 Room(p, seed, n, True).run()
-    return result, (d, e)
+    return result, (d, b)
 
 
 def export_csv(path, records, runs, cost):
@@ -106,14 +106,16 @@ def load_example(path, plan):
         for record in csv.DictReader(src, delimiter=";"):
             if int(record["test"]) != plan.tests:
                 raise ValueError("Неверное число тестов")
-            rows[int(record["seed"]), int(record["train"]), record["policy"]] = {
+            # Existing spatial archives used E for the same fixed teacher as B.
+            mode = "B" if record["policy"] == "E" else record["policy"]
+            rows[int(record["seed"]), int(record["train"]), mode] = {
                 k: float(record[k]) for k in MEASURES
             }
     return [
         (
             s,
             {
-                n: {mode: rows[s, n, mode] for mode in ("D", "E", "fixed_on_D")}
+                n: {mode: rows[s, n, mode] for mode in ("D", "B", "fixed_on_D")}
                 for n in (0, plan.episodes)
             },
         )
