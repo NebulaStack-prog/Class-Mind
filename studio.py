@@ -6,10 +6,12 @@ from main import App
 from social_page import SocialPage
 from classroom import ClassroomPage
 from training import TrainingPage
+from research import TEST
+from model import average
 from experiments import ExperimentPage, Run, Plan, ROOT, METRICS
 from replay import Replay
 from spatial_study import Study, series, summary, conditions, load_example, export_csv
-from widgets import cell, LEFT, RIGHT, fmt
+from widgets import cell, LEFT, RIGHT, fmt, button, tag
 from statistics import mean, stdev
 from formulas import SpatialFormulas
 from PySide6.QtCore import Qt, QPointF, QRectF, QElapsedTimer, Signal
@@ -341,6 +343,15 @@ class Training(TrainingPage):
     def __init__(self, page, mode, open_lab):
         super().__init__(page, mode, open_lab)
         self.episodes.setValue(60)
+        page.layout().setSpacing(9)
+        self.comparison_tags = []
+        for name, color in zip("ABCD", (MINT, RED, BLUE, GOLD)):
+            tag(self.graph_header, name, color)
+            self.comparison_tags.append(self.graph_header.itemAt(self.graph_header.count()-1).widget())
+        self.compare = button("Сравнить A–D", self.graph)
+        self.compare.setCheckable(True)
+        self.graph_header.addWidget(self.compare)
+        self.graph()
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(82)
         self.table.setColumnWidth(0, 174)
@@ -362,6 +373,62 @@ class Training(TrainingPage):
             "Ожидаемая доля телефонов при случайной проверке внутри сектора."
         )
 
+    def evaluate(self):
+        if not self.study.checkpoints:
+            self.misses = []
+        self.chart.episodes = self.study.checkpoints
+        self.chart.setToolTip(
+            f"Среднее по {TEST} одинаковым тестам без обучения. "
+            "Замеры до старта, каждые 50 эпизодов и при остановке."
+        )
+        super().evaluate()
+
+    def checkpoint(self):
+        samples = [[] for _ in self.study.rooms]
+        self.progress.setText(f"Оценка · {self.study.episodes}")
+        for mode, sample in self.study.test_samples(TEST):
+            samples[mode].append(sample)
+            yield
+        self.record([average(group) for group in samples])
+
+    def record(self, rows):
+        points = self.study.checkpoints
+        if not points or points[-1] != self.study.episodes:
+            points.append(self.study.episodes)
+            self.misses.append(tuple(metrics[10] for metrics in rows))
+            for line, metrics in zip(self.lines, rows):
+                line.append(metrics[:3])
+
+    def show_results(self):
+        self.record(self.rows)
+        super().show_results()
+
+    def training_steps(self):
+        # A click during the initial evaluation must not lose the baseline.
+        if not self.study.checkpoints:
+            yield from self.checkpoint()
+            self.graph()
+        while not self.stopping and self.study.episodes < self.target:
+            yield from self.study.train_cycle()
+            n = self.study.episodes
+            self.progress.setText(f"{n} / {self.target}")
+            yield
+            if n % 50 == 0 and n < self.target and not self.stopping:
+                yield from self.checkpoint()
+                self.graph()
+                yield
+
+    def advance(self):
+        if not self.running:
+            return super().advance()
+        if self.cycle is None:
+            self.cycle = self.training_steps()
+        try:
+            next(self.cycle)
+        except StopIteration:
+            self.cycle = None
+            self.finish()
+
     def clear_results(self, caption):
         super().clear_results(caption)
         # Keep the graph selectable while the four policies are being trained.
@@ -372,7 +439,21 @@ class Training(TrainingPage):
 
     def graph(self):
         super().graph()
-        self.window.setText(f"{self.mode.currentText()}   ·   {self.window.text()}")
+        self.window.setText(f"{self.mode.currentText()}   ·   {TEST} тестов")
+        if hasattr(self, "compare"):
+            comparing = self.compare.isChecked()
+            self.compare.setText(f"К графику {self.mode.currentText()[0]}" if comparing else "Сравнить A–D")
+            for widget in self.legend:
+                widget.setVisible(not comparing)
+            for widget in self.comparison_tags:
+                widget.setVisible(comparing)
+            self.chart.compare = comparing
+            self.chart.setAccessibleName("Пропуски по режимам A–D" if comparing else
+                                         "Балл, доля выбывших и доля проверок с телефоном")
+            if comparing:
+                self.window.setText(f"Пропуски на класс   ·   {TEST} тестов")
+                self.chart.lines = self.misses
+            self.chart.update()
         if self.rows:
             self.audit.setToolTip(
                 "Охват – число проверенных учеников. Повторы – доля проверок того же места на соседних секундах."

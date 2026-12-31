@@ -96,12 +96,15 @@ class TrainingPage(QObject):
         self.window = label("Обучение", 15, INK, True)
         line.addWidget(self.window)
         line.addStretch()
+        self.graph_header = line
+        self.legend = []
         for name, c in [
             ("Балл", MINT),
             ("Выбыло, %", RED),
             ("Телефон на проверках, %", BLUE),
         ]:
             tag(line, name, c)
+            self.legend.append(line.itemAt(line.count()-1).widget())
         self.chart = Chart()
         self.chart.setToolTip(
             "Скользящее среднее за последние 20 эпизодов. На старте берутся все доступные эпизоды."

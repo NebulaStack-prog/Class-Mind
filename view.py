@@ -14,7 +14,7 @@ from PySide6.QtGui import (
     QPixmap,
     QPolygonF,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QWidget, QToolTip
 
 from model import DIFFICULTY
 
@@ -464,8 +464,21 @@ class Chart(QWidget):
     def __init__(self):
         super().__init__()
         self.lines = []
+        self.episodes = None
+        self.compare = False
+        self.setMouseTracking(True)
         self.setMinimumHeight(132)
         self.setAccessibleName("Балл, доля выбывших и доля проверок с телефоном")
+
+    def mouseMoveEvent(self, event):
+        if not self.episodes or not self.lines:
+            return super().mouseMoveEvent(event)
+        target = (event.position().x() - 60) * self.episodes[-1] / max(1, self.width()-80)
+        i = min(range(len(self.episodes)), key=lambda k: abs(self.episodes[k]-target))
+        labels = "ABCD" if self.compare else ("Балл", "Выбыло, %", "Телефон на проверках, %")
+        values = [f"{name}   {value:.2f}" for name, value in zip(labels, self.lines[i])]
+        QToolTip.showText(event.globalPosition().toPoint(),
+                          "\n".join([f"Эпизод {self.episodes[i]}", *values]), self)
 
     def paintEvent(self, e):
         with QPainter(self) as p:
@@ -475,10 +488,14 @@ class Chart(QWidget):
             p.save()
             p.translate(0, h + top)
             p.rotate(-90)
-            text(p, 0, 0, h, 18, "Балл / %", FAINT, 12)
+            text(p, 0, 0, h, 18, "Пропуски" if self.compare else "Балл / %", FAINT, 12)
             p.restore()
-            for v in (0, 25, 50, 75, 100):
-                y = top + h * (1 - v / 100)
+            ceiling = 100
+            if self.episodes is not None:
+                peak = max((max(values) for values in self.lines), default=0)
+                ceiling = max(40, 20 * math.ceil(peak / 20))
+            for v in range(0, ceiling + 1, ceiling // 4):
+                y = top + h * (1 - v / ceiling)
                 text(p, 22, y - 9, 33, 18, v, FAINT, 12)
                 p.setPen(QPen(QColor("#323d4d"), 1))
                 p.drawLine(QPointF(left, y), QPointF(left + w, y))
@@ -487,20 +504,32 @@ class Chart(QWidget):
             if not n:
                 text(p, left, top + h / 2 - 9, w, 18, "Нет данных обучения", FAINT, 13)
                 return
+            axis = self.episodes if self.episodes is not None else range(1, n + 1)
+            def x_at(i):
+                return left + w * (axis[i] - axis[0]) / max(1, axis[-1] - axis[0])
+
             ticks = min(n, max(2, min(9, w // 100)))
+            last_x = left - 100
             for j in range(ticks):
                 i = round(j * (n - 1) / max(1, ticks - 1))
-                x = left + w * i / max(1, n - 1)
-                text(p, x - 22, top + h + 3, 44, 18, i + 1, FAINT, 12)
-            # Bound redraw work for long runs, retaining the last point.
-            stride = max(1, math.ceil(n / w))
+                x = x_at(i)
+                if i < n - 1 and (x - last_x < 55 or x_at(n - 1) - x < 55):
+                    continue
+                text(p, x - 25, top + h + 3, 50, 18, axis[i], FAINT, 12)
+                last_x = x
+            stride = 1 if self.episodes is not None else max(1, math.ceil(n / w))
             indices = [*range(0, n - 1, stride), n - 1]
-            for j, color in enumerate((MINT, RED, BLUE)):
-                p.setPen(QPen(QColor(color), 2))
+            colors = (MINT, RED, BLUE, GOLD) if self.compare else (MINT, RED, BLUE)
+            # A and C often coincide. Draw the fixed control last with gaps.
+            for j in ((1, 2, 3, 0) if self.compare else range(3)):
+                pen = QPen(QColor(colors[j]), 2)
+                if self.compare and j == 0:
+                    pen.setStyle(Qt.PenStyle.DashLine)
+                p.setPen(pen)
                 points = [
                     QPointF(
-                        left + w * i / max(1, n - 1),
-                        top + h * (1 - self.lines[i][j] / 100),
+                        x_at(i),
+                        top + h * (1 - self.lines[i][j] / ceiling),
                     )
                     for i in indices
                 ]
@@ -508,3 +537,6 @@ class Chart(QWidget):
                     p.drawEllipse(points[0], 2, 2)
                 else:
                     p.drawPolyline(points)
+                    if self.episodes is not None and n <= 40:
+                        for point in points:
+                            p.drawEllipse(point, 2, 2)

@@ -71,6 +71,29 @@ class Desktop2(unittest.TestCase):
             export_csv(path, e.records, 2, 0.05)
             self.assertEqual(load_example(path, e.plan), e.records)
 
+    def test_checkpoint_axis_and_resume(self):
+        t = self.w.training
+        for count, expected in [(49, [0, 49]), (2, [0, 49, 50, 51])]:
+            t.episodes.setValue(count)
+            t.begin()
+            for _ in range(2000):
+                if not t.timer.isActive():
+                    break
+                t.advance()
+            self.assertFalse(t.timer.isActive())
+            self.assertEqual(t.chart.episodes, expected)
+            self.assertEqual(len(set(t.lines[0])), 1)
+            for i, line in enumerate(t.lines):
+                self.assertEqual(len(line), len(expected))
+                self.assertEqual(line[-1], t.rows[i][:3])
+        t.compare.click()
+        self.assertEqual(t.chart.lines[-1], tuple(row[10] for row in t.rows))
+        self.assertEqual(len(set(row[0] for row in t.chart.lines)), 1)
+        t.new()
+        self.assertEqual(t.chart.lines, [])
+        self.assertEqual(t.chart.episodes, [])
+        self.assertFalse(any(t.lines))
+
     def test_training_matches_alpha(self):
         study = Study()
         for _ in range(3):
@@ -112,7 +135,7 @@ class Desktop2(unittest.TestCase):
         self.assertEqual(w.classroom.room.policy.mode, "B")
         self.assertTrue(t.window.text().startswith("B"))
         list(t.study.train_cycle())
-        self.assertEqual([p.episodes for p in t.study.rooms], [1]*4)
+        self.assertEqual([p.episodes for p in t.study.rooms], [0, 1, 1, 1])
         self.assertEqual([bool(p.teacher) for p in t.study.rooms], [False,False,True,True])
         self.assertEqual([any(p.tables) for p in t.study.rooms], [False,True,False,True])
         self.assertEqual(set(w.experiments.records[0][1][0]), {"D","B","fixed_on_D"})

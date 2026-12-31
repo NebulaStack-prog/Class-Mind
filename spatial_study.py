@@ -35,16 +35,15 @@ class Study:
         self.seed, self.variant = seed, variant
         self.rooms = [Policy(mode, variant) for mode in "ABCD"]
         self.episodes = 0
-        self.curves = [[] for _ in self.rooms]
+        self.checkpoints = []
 
     def demo(self, mode):
         return Room(self.rooms[mode], self.seed)
 
     def train_cycle(self):
-        for i, p in enumerate(self.rooms):
+        for i, p in enumerate(self.rooms[1:], 1):
             r = Room(p, self.seed, self.episodes, True)
             r.run()
-            self.curves[i].append(summary(r))
             if i + 1 < len(self.rooms):
                 yield
         self.episodes += 1

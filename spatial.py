@@ -92,7 +92,9 @@ class Room:
         self.discounted = self.random_rate = 0.0
         self.correct = self.repeats = 0
         self.train = train
-        self.eps = exploration_rate(policy.episodes) if train else 0
+        rate = exploration_rate(policy.episodes) if train else 0
+        self.student_eps = rate if policy.mode in ("B", "D") else 0
+        self.teacher_eps = rate if policy.mode in ("C", "D") else 0
         self.time = self.hits = self.misses = 0
         self.angle = 1.57
         self.checked = self.target = None
@@ -153,9 +155,9 @@ class Room:
         self.reward = self.block = 0
         self.strategy = (
             choose(
-                self.policy.teacher.get(state, [0] * 3), range(3), self.rng, self.eps
+                self.policy.teacher.get(state, [0] * 3), range(3), self.rng, self.teacher_eps
             )
-            if self.policy.mode in ("C", "D")
+            if self.policy.mode in ("C", "D") and (self.train or state in self.policy.teacher)
             else 0
         )
         criterion = (prob, lambda i: -self.last[i], lambda i: -self.checks[i])[
@@ -204,11 +206,11 @@ class Room:
         s.before = s.score
         values = table.get(state, [0, 0])
         if values[0] == values[1]:
-            s.used_phone = s.rng.random() < self.eps / 2 + (1 - self.eps) * (
+            s.used_phone = s.rng.random() < self.student_eps / 2 + (1 - self.student_eps) * (
                 0.035 + 0.09 * s.risk
             )
         else:
-            s.used_phone = bool(choose(values, range(2), s.rng, self.eps))
+            s.used_phone = bool(choose(values, range(2), s.rng, self.student_eps))
         if s.used_phone:
             s.phase = "Телефон"
             s.attempts += 1
@@ -330,7 +332,7 @@ class Room:
         self.block += 1
         if self.done:
             self.learn_teacher(0)
-            if self.train:
+            if self.train and self.policy.mode != "A":
                 self.policy.episodes += 1
 
     def run(self):

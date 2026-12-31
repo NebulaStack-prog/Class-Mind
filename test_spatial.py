@@ -4,6 +4,30 @@ from spatial import Room, Policy, LIMIT, COUNT, SEATS, position
 
 
 class SpatialTests(unittest.TestCase):
+    def test_exploration_only_for_learning_roles(self):
+        for mode in "ABCD":
+            room = Room(Policy(mode), train=True)
+            self.assertEqual(room.student_eps > 0, mode in "BD")
+            self.assertEqual(room.teacher_eps > 0, mode in "CD")
+            frozen = Room(Policy(mode, episodes=150))
+            self.assertEqual((frozen.student_eps, frozen.teacher_eps), (0, 0))
+
+    def test_stationary_baseline_and_matched_initial_policies(self):
+        from spatial_study import Study
+        study = Study()
+        initial = list(study.test_samples(2))
+        for start in (0, 4):
+            self.assertEqual(len({x for _, x in initial[start:start+4]}), 1)
+        for _ in range(3):
+            list(study.train_cycle())
+        before = deepcopy(study.rooms)
+        final = list(study.test_samples(2))
+        self.assertEqual(before, study.rooms)
+        self.assertEqual(initial[::4], final[::4])
+        self.assertEqual(study.rooms[0], Policy("A"))
+        self.assertFalse(any(study.rooms[2].tables))
+        self.assertEqual(final, list(study.test_samples(2)))
+
     def test_matched_inputs(self):
         a, b = [Room(Policy(m), 4, 7) for m in "DB"]
         self.assertEqual(a.hard, b.hard)
