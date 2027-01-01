@@ -3,14 +3,13 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QSlider, QVBoxLayout
 
-from model import EVAL, QUESTIONS, STRATEGIES
+from model import QUESTIONS
 from theme import icon
-from view import FAINT, INK, Classroom
-from widgets import button, fmt, label, pane, row
+from view import FAINT, INK
+from widgets import button, label, pane, row
 
 
 class Replay(QDialog):
-    board_type = Classroom
     length = QUESTIONS
     step_title = "Следующий вопрос"
     position_title = "Номер вопроса"
@@ -41,7 +40,7 @@ class Replay(QDialog):
         panels = row(layout, 14)
         self.views = []
         for room, name in zip(rooms, names):
-            room.reset(EVAL)
+            room.reset()
             box = pane(panels, 10)
             panels.setStretch(panels.count() - 1, 1)
             box.addWidget(label(name, 15, INK, True))
@@ -127,40 +126,3 @@ class Replay(QDialog):
     def reset(self):
         self.pause()
         self.position.setValue(0)
-
-    def render(self, t):
-        for r, (board, state, latest, nums) in zip(self.rooms, self.views):
-            if t < r.time:
-                r.reset(EVAL)
-            while r.time < t and not r.done:
-                r.step()
-            board.update()
-            state.setText(
-                f"Завершено вопросов   {r.time}"
-                if r.done
-                else STRATEGIES[r.prediction.strategy]
-            )
-            if r.history:
-                p, h, reward = r.history[-1]
-                outcome = "обнаружен телефон" if h else "самостоятельно"
-                latest.setText(
-                    f"№ {r.time}   Ученик {p.target + 1:02}   {outcome}   {fmt(reward, 2, True)}"
-                )
-            else:
-                latest.setText("")
-            m = r.metrics()
-            for item, value in zip(
-                nums,
-                [
-                    f"{fmt(m[8])} %",
-                    str(r.attempts - r.hits),
-                    fmt(r.reward),
-                    fmt(m[0]),
-                ],
-            ):
-                item.setText(value)
-        done = all(r.done for r in self.rooms)
-        self.step.setEnabled(not done)
-        self.count.setText(f"{max(r.time for r in self.rooms)} / {QUESTIONS}")
-        if done:
-            self.pause()

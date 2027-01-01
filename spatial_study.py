@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from model import average, MISS_COST
-from research import FIELDS
+FIELDS = ["reward", "discounted", "hits", "missed", "phone_pct", "removed_pct", "score"]
 
 MEASURES = [*FIELDS, "attempts"]
 from spatial import Room, Policy

@@ -2,8 +2,8 @@
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import QVBoxLayout, QHeaderView, QFileDialog, QProgressBar
-from widgets import row, pane, grid, button, combo, spin, label, note, cell, LEFT, RIGHT
-from view import FAINT, INK, MINT, GOLD, BLUE
+from widgets import row, grid, button, combo, spin, label, note, cell, LEFT
+from view import FAINT, INK, MINT
 from social import Plan, run_seed, save, compare, contrast
 
 

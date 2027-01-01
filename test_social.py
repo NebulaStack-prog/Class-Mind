@@ -58,7 +58,7 @@ class SocialTest(unittest.TestCase):
         from studio import Studio, QApplication
         from PySide6.QtTest import QTest
 
-        app = QApplication.instance() or QApplication([])
+        self.app = QApplication.instance() or QApplication([])
         w = Studio()
         self.addCleanup(w.close)
         w.tabs.setCurrentIndex(5)

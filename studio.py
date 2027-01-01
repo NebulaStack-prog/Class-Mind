@@ -2,16 +2,16 @@
 
 import sys
 import math
-from main import App
+from shell import App
 from social_page import SocialPage
 from classroom import ClassroomPage
 from training import TrainingPage
-from research import TEST
+from model import TEST
 from model import average
 from experiments import ExperimentPage, Run, Plan, ROOT, METRICS
 from replay import Replay
 from spatial_study import Study, series, summary, conditions, load_example, export_csv
-from widgets import cell, LEFT, RIGHT, fmt, button, tag
+from widgets import cell, LEFT, RIGHT, button, tag
 from statistics import mean, stdev
 from formulas import SpatialFormulas
 from PySide6.QtCore import Qt, QPointF, QRectF, QElapsedTimer, Signal
@@ -338,10 +338,9 @@ class Audience(ClassroomPage):
 
 class Training(TrainingPage):
     study_type = Study
-    legacy_options = False
 
-    def __init__(self, page, mode, open_lab):
-        super().__init__(page, mode, open_lab)
+    def __init__(self, page, mode):
+        super().__init__(page, mode)
         self.episodes.setValue(60)
         page.layout().setSpacing(9)
         self.comparison_tags = []
@@ -358,16 +357,6 @@ class Training(TrainingPage):
         self.table.setStyleSheet(
             "QTableWidget, QHeaderView::section {font-size:13px}"
             "QHeaderView::section {padding:4px}"
-        )
-        self.research_btn.setText("Web версия")
-        self.research_btn.setStyleSheet(
-            "QPushButton {color:#b4d2ff;background:#21334d;border-color:#3c567c}"
-            "QPushButton:hover {background:#2c4363}"
-            "QPushButton:focus {border-color:#95b9ef}"
-            "QPushButton:disabled {color:#8393ae}"
-        )
-        self.research_btn.setToolTip(
-            "Исторический веб-протокол 1.0. Для 2.0 откройте «Эксперименты»."
         )
         self.table.horizontalHeaderItem(4).setToolTip(
             "Ожидаемая доля телефонов при случайной проверке внутри сектора."
@@ -488,7 +477,7 @@ class PairReplay(Replay):
 
 
 class ReplayRoom(Room):
-    def reset(self, *_):
+    def reset(self):
         self.__init__(self.policy, self.seed, self.trial)
 
 

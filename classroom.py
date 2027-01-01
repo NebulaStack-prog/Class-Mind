@@ -11,16 +11,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from model import ACTIONS, QUESTIONS, SIZE, STRATEGIES, Study
+from model import QUESTIONS, SIZE
 from theme import icon
-from view import MINT, RED, BLUE, FAINT, GOLD, INK, Classroom
+from view import MINT, RED, BLUE, FAINT, GOLD, INK
 from widgets import (
-    LEFT,
-    RIGHT,
     button,
-    cell,
     combo,
-    fmt,
     grid,
     label,
     pane,
@@ -31,7 +27,6 @@ from widgets import (
 
 class ClassroomPage(QObject):
     inline_details = False
-    board_type = Classroom
     picked = Signal()
 
     def __init__(self, page: QWidget, people_page: QWidget):
@@ -259,50 +254,11 @@ class ClassroomPage(QObject):
         self.people.cellActivated.connect(self.pick)
         layout.addWidget(self.people)
 
-    def fill_people(self):
-        r = self.room
-        for i, s in enumerate(r.students):
-            values = (
-                f"{i + 1:02}",
-                f"{s.skill:.0%}",
-                (
-                    f"{r.confidence[i]:.0%}"
-                    if r.variant & 1 and s.status == "Пишет"
-                    else "–"
-                ),
-                s.switches,
-                s.answered,
-                s.answered - s.phones,
-                s.phones,
-                s.checks,
-                s.caught,
-                s.score,
-                self.status_text(s),
-            )
-            for j, value in enumerate(values):
-                item = cell(
-                    value,
-                    self.status_color(s) if j == 10 else INK,
-                    LEFT if j in (0, 10) else RIGHT,
-                )
-                self.people.setItem(i, j, item)
-        self.people.selectRow(self.student.currentIndex())
-
-    @staticmethod
-    def status_text(s):
-        return "Предупреждение" if s.warned and s.status == "Пишет" else s.status
-
-    @staticmethod
-    def status_color(s):
-        if s.status == "Удалён":
-            return RED
-        return GOLD if s.warned and s.status == "Пишет" else INK
-
     def pick(self, index, column):
         self.student.setCurrentIndex(index)
         self.picked.emit()
 
-    def load(self, study: Study, mode: int):
+    def load(self, study, mode: int):
         self.study = study
         self.mode = mode
         self.reset()
@@ -314,10 +270,6 @@ class ClassroomPage(QObject):
         self.change_speed()
         self.refresh()
         self.fill_people()
-
-    def change_speed(self):
-        self.timer.setInterval((1500, 750, 300, 75)[self.speed.currentIndex()])
-        self.board.sync(self.timer.isActive(), self.timer.interval())
 
     def pause(self):
         if self.timer.isActive():
@@ -332,88 +284,8 @@ class ClassroomPage(QObject):
             self.reset()
         self.timer.start()
         self.refresh()
-
-    def single(self):
-        self.timer.stop()
-        self.tick()
-
-    def tick(self):
-        self.room.step()
-        if self.room.done:
-            self.timer.stop()
-        self.refresh()
-
-    def refresh(self):
-        r = self.room
-        running = self.timer.isActive()
-        self.board.sync(running, self.timer.interval())
-        self.play.setText(
-            "Пауза"
-            if running
-            else "Повторить" if r.done else "Продолжить" if r.time else "Старт"
-        )
-        self.play.setIcon(icon("pause" if running else "play", "#092a24"))
-        self.play.setAccessibleName(self.play.text())
-        self.step.setEnabled(not r.done)
-        self.bar.setValue(r.time)
-        self.status.setText(
-            f"{r.time + 1} / {QUESTIONS}"
-            if not r.done
-            else f"Завершено   {r.time} / {QUESTIONS}"
-        )
-        for w, v in zip(
-            self.numbers,
-            (
-                fmt(r.metrics()[0]),
-                r.hits,
-                sum(s.status == "Удалён" for s in r.students),
-            ),
-        ):
-            w.setText(str(v))
-        p = r.prediction
-        if p:
-            rule_name = (
-                STRATEGIES[p.strategy]
-                if p.strategy >= 0
-                else ("По оценке Q" if r.teacher_rl else "Случайный выбор")
-            )
-            self.target.setText(f"Ученик {p.target + 1:02}  ·  {rule_name}")
-        else:
-            self.target.setText("Контрольная завершена")
-        lines = [f"Сумма наград   {fmt(r.reward, 3)}"]
-        if p:
-            lines.append(f"Прогноз телефона   {fmt(p.probability * 100)}%")
-            if p.strategy >= 0 and r.teacher_rl:
-                values = r.memory.teacher.get(p.state, (0, 0, 0))
-                lines += [
-                    f"Q   {name}   {fmt(q, 3)}" for name, q in zip(STRATEGIES, values)
-                ]
-        if r.history:
-            prev, _, reward = r.history[-1]
-            lines.append(
-                f"№ {r.time}   Ученик {prev.target + 1:02}   {fmt(reward, 2, True)}"
-            )
-        self.teacher_detail.setText("\n".join(lines))
-        self.inspect()
-
-    def inspect(self):
-        i = self.student.currentIndex()
-        self.board.index = i
-        self.board.update()
-        r = self.room
-        s = r.students[i]
-        self.state.setText(self.status_text(s))
-        self.state.setStyleSheet(f"font-size:13px;color:{self.status_color(s)}")
-        self.score.setText(f"Балл   {s.score}")
-        info = [f"Проверки   {s.checks}     Обнаружения   {s.caught}"]
-        if s.status == "Пишет" and r.student_rl:
-            q = r.memory.pupils[i].get(r.observe(i), (0, 0))
-            info.append(f"Q   Сам   {fmt(q[0], 3)}     Телефон   {fmt(q[1], 3)}")
-        self.q_values.setText("\n".join(info))
-        self.history.setRowCount(min(10, len(s.log)))
-        for j, (n, a, score) in enumerate(reversed(s.log[-10:])):
-            color = {ACTIONS[0]: BLUE, "Выбыл": RED}.get(a, GOLD)
-            for k, item in enumerate(
-                (cell(n, FAINT), cell(a, color, LEFT), cell(score))
-            ):
-                self.history.setItem(j, k, item)
+    @staticmethod
+    def status_color(s):
+        if s.status == "Удалён":
+            return RED
+        return GOLD if s.warned and s.status == "Пишет" else INK

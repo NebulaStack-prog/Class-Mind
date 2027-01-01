@@ -1,17 +1,12 @@
-"""ClassMind desktop entry point and navigation."""
+"""ClassMind desktop shell and navigation."""
 
-import sys
-import threading
-import webbrowser
 
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
@@ -19,29 +14,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from classroom import ClassroomPage
-from experiments import ExperimentPage
-from formulas import FormulaPage
-from model import MODES, VERSION
 from theme import STYLE, icon
-from training import TrainingPage
 from view import INK, MINT
 from widgets import button, combo, label
 
 
 class App(QWidget):
-    additional_tabs = ()
-    modes = MODES
-    mode_tabs = (0, 1, 2)
-    version = VERSION
-    room_page = ClassroomPage
-    training_page = TrainingPage
-    experiment_page = ExperimentPage
-    formula_page = FormulaPage
 
     def __init__(self):
         super().__init__()
-        self.lab_server = None
         self.setWindowTitle(f"ClassMind {self.version}")
         self.setWindowIcon(icon("mark", MINT))
         self.setStyleSheet(STYLE)
@@ -102,7 +83,7 @@ class App(QWidget):
         )
         self.top.addWidget(self.mode)
         self.classroom = self.room_page(self.pages[0], self.pages[1])
-        self.training = self.training_page(self.pages[2], self.mode, self.open_research)
+        self.training = self.training_page(self.pages[2], self.mode)
         self.experiments = self.experiment_page(self.pages[3])
         self.formulas = self.formula_page(self.pages[4])
         self.classroom.picked.connect(lambda: self.tabs.setCurrentIndex(0))
@@ -181,36 +162,8 @@ class App(QWidget):
         self.experiments.compact(width < 930)
         self.formulas.compact(width < 960)
 
-    def open_research(self):
-        from lab import server
-
-        try:
-            if self.lab_server is None:
-                self.lab_server = server()
-                threading.Thread(
-                    target=self.lab_server.serve_forever, daemon=True
-                ).start()
-            if not webbrowser.open(self.lab_server.url):
-                QMessageBox.information(
-                    self, "Откройте в браузере", self.lab_server.url
-                )
-        except (OSError, ValueError, webbrowser.Error) as error:
-            QMessageBox.warning(self, "Не удалось открыть лабораторию", str(error))
-
     def closeEvent(self, event):
         self.classroom.pause()
         self.training.shutdown()
         self.experiments.shutdown()
-        if self.lab_server is not None:
-            self.lab_server.shutdown()
-            self.lab_server.server_close()
-            self.lab_server = None
         super().closeEvent(event)
-
-
-if __name__ == "__main__":
-    app = QApplication(sys.argv)
-    app.setStyle("Fusion")
-    w = App()
-    w.show()
-    sys.exit(app.exec())

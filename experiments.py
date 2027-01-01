@@ -14,10 +14,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from analysis import ROOT, compare, read
-from model import MISS_COST, MODES, Room
-from replay import Replay
-from research import checkpoints, save, train_pair
+from model import MISS_COST
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent
 from theme import icon
 from view import FAINT, INK, MINT
 from widgets import (
@@ -45,8 +44,8 @@ SCENARIOS = (
     (
         "Сравнение преподавателей",
         "В каждой среде ученики обучаются отдельно. Слева преподаватель всегда выбирает по прогнозу, справа он обучается выбирать стратегию.",
-        MODES[4],
-        MODES[3],
+        "B · Фиксированная стратегия",
+        "D · Взаимное обучение",
     ),
     (
         "Замена стратегии",
@@ -94,20 +93,6 @@ class Plan:
 ARCHIVE = Plan(2000, 30, 300, 20)
 
 
-def archive_records():
-    groups = read(ROOT / "data" / "holdout.csv")
-    return [
-        (s, {k: groups[k, ARCHIVE.tests, MISS_COST][s] for k in (0, ARCHIVE.episodes)})
-        for s in range(ARCHIVE.seed, ARCHIVE.seed + ARCHIVE.pairs)
-    ]
-
-
-def replay_rooms(seed, memories, index):
-    d, e = memories
-    mode, memory = [(3, None), (4, e), (4, d)][index]
-    return (Room(mode, seed, memory), Room(3, seed, d))
-
-
 class Run(QThread):
     progress = Signal(str, int)
 
@@ -126,58 +111,7 @@ class Run(QThread):
         if self.isInterruptionRequested():
             raise InterruptedError()
 
-    def run(self):
-        plan = self.plan
-        count = 1 if self.preview else plan.pairs
-        try:
-            for j in range(count):
-                seed = plan.seed + j
-
-                def notify(n, j=j):
-                    self.check_cancel()
-                    done = (j + n / (plan.episodes + 1)) / count
-                    stage = (
-                        "Тестирование"
-                        if n == plan.episodes
-                        else f"Эпизод {n} / {plan.episodes}"
-                    )
-                    self.progress.emit(
-                        f"Серия {j + 1} / {count}     {stage}", int(done * 100)
-                    )
-
-                notify(0)
-                if self.preview:
-                    d, e = Room(3, seed), Room(4, seed)
-                    train_pair(
-                        d, e, 0, plan.episodes, notify, check_cancel=self.check_cancel
-                    )
-                    self.capture(d.memory, e.memory)
-                else:
-                    series = checkpoints(
-                        seed,
-                        (0, plan.episodes),
-                        plan.tests,
-                        progress=notify,
-                        check_cancel=self.check_cancel,
-                        capture=self.capture if j == 0 else None,
-                    )
-                    self.records.append((seed, series))
-        except InterruptedError:
-            pass
-        except (
-            Exception
-        ) as error:  # noqa: BLE001 - display worker failures on the GUI thread
-            self.error = str(error)
-
-
 class ExperimentPage(QObject):
-    worker_type = Run
-    replay_type = Replay
-    make_rooms = staticmethod(replay_rooms)
-    file_prefix = "classmind"
-    measures = METRICS
-    compare_records = staticmethod(compare)
-    save_records = staticmethod(save)
 
     def __init__(self, page):
         super().__init__(page)
@@ -340,19 +274,6 @@ class ExperimentPage(QObject):
         else:
             self.restore_archive()
         self.update_preset()
-
-    def restore_archive(self):
-        try:
-            records = archive_records()
-        except (OSError, ValueError, KeyError) as error:
-            self.set_status(f"Пример недоступен. Запустите опыт. {error}")
-            self.refresh()
-            return
-        self.records = records
-        self.plan = ARCHIVE
-        self.origin = "Пример"
-        self.memories = None
-        self.refresh()
 
     def refresh(self):
         index = self.scenarios.checkedId()

@@ -2,21 +2,18 @@
 
 import math
 import random
-import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
     QPolygonF,
 )
 from PySide6.QtWidgets import QWidget, QToolTip
 
-from model import DIFFICULTY
 
 MINT = "#61e1c0"
 GOLD = "#ffb56a"
@@ -319,145 +316,6 @@ def pupil(p, x, y, i, s, t, selected, confidence, *, look=None):
             box(p, 13, -13, 2, 4, GOLD)
             box(p, 13, -8, 2, 2, GOLD)
     p.restore()
-
-
-class Classroom(QWidget):
-    picked = Signal(int)
-
-    def __init__(self):
-        super().__init__()
-        self.setMinimumSize(420, 340)
-        self.bg = scenery()
-        self.room = None
-        self.index = 0
-        self.targets = []
-        self.clock = QTimer(self)
-        self.clock.timeout.connect(self.update)
-        self.start = 0
-        self.running = False
-        self.setAccessibleName("Класс. Выберите парту или ученика в списке справа.")
-
-    def sync(self, running, interval):
-        self.start = time.monotonic()
-        self.interval = max(1, interval)
-        self.running = running
-        if running:
-            self.clock.start(33)
-        else:
-            self.clock.stop()
-        self.update()
-
-    def mousePressEvent(self, e):
-        for i, area in enumerate(self.targets):
-            if area.contains(e.position()):
-                self.picked.emit(i)
-                break
-
-    def paintEvent(self, e):
-        r = self.room
-        if not r:
-            return
-        f = (
-            min(1, (time.monotonic() - self.start) * 1000 / self.interval)
-            if self.running
-            else 0
-        )
-        t = r.time + f
-        k = min(self.width() / 400, self.height() / 300)
-        ox, oy = (self.width() - 400 * k) / 2, (self.height() - 300 * k) / 2
-        pred = r.prediction
-        target = pred.target if pred else -1
-        with QPainter(self) as p:
-            p.translate(ox, oy)
-            p.scale(k, k)
-            clip = QPainterPath()
-            clip.addRoundedRect(QRectF(0, 0, 400, 300), 9, 9)
-            p.setClipPath(clip)
-            p.drawPixmap(0, 0, self.bg)
-            text(
-                p,
-                134,
-                8,
-                132,
-                22,
-                (
-                    f"{DIFFICULTY[r.difficulty] if r.difficulty is not None else 'Вопрос'}   {r.time + 1} / 100"
-                    if pred
-                    else "Тест завершён"
-                ),
-                "#f9f1d8",
-                9,
-                True,
-            )
-            x, y = 200, 58
-            if pred:
-                u, v = SEATS[target]
-                x = 200 + (u - 200) * 0.42
-                if r.history and self.running:
-                    old = 200 + (SEATS[r.history[-1][0].target][0] - 200) * 0.42
-                    x = old + (x - old) * min(1, f * 3)
-                poly(
-                    p,
-                    [(x - 3, y), (x + 3, y), (u + 19, v + 9), (u - 19, v + 9)],
-                    "#66fff6a3",
-                )
-                p.setPen(QPen(QColor("#ffefa4"), 1))
-                for d in (-1, 1):
-                    p.drawLine(QPointF(x + d * 3, y), QPointF(u + d * 19, v + 9))
-            p.save()
-            p.translate(round(x), y)
-            box(p, -8, 3, 17, 4, "#550e0e1b")
-            stride = round(2 * math.sin(f * 18)) if f < 0.34 else 0
-            for d in (-1, 1):
-                box(p, 3 * d - 2, -1 + d * stride, 4, 6, EDGE)
-                box(p, d * 7 - 1, -4 + d * stride, 3, 4, "#edb584")
-            panel(p, -7, -9, 15, 10, "#343746")
-            box(p, -2, -8, 5, 4, "#eee9df")
-            box(p, 0, -6, 2, 5, "#ba5954")
-            look = (1 if u > x else -1) if pred else 0
-            head(p, look, -13, 7, True)
-            p.restore()
-            self.targets = []
-            for desk in range(9):
-                cx, cy = DESKS[desk]
-                box(p, cx - 41, cy - 7, 86, 24, "#4c261c21")
-                panel(p, cx - 42, cy - 12, 84, 24, "#795437")
-                panel(p, cx - 42, cy - 12, 84, 20, "#b88156")
-                box(p, cx - 41, cy - 11, 82, 1, "#e2af77")
-                for i in [desk * 2, desk * 2 + 1]:
-                    u, v = SEATS[i]
-                    if target == i:
-                        rect(p, u - 20, v - 16, 40, 36, "#4fffdf53", 3, "#fff08c")
-                    p.save()
-                    p.translate(u, v)
-                    p.scale(1.13, 1.13)
-                    pupil(
-                        p, 0, 0, i, r.students[i], t, i == self.index, r.confidence[i]
-                    )
-                    p.restore()
-                    rect(
-                        p,
-                        u - 9,
-                        v + 19,
-                        18,
-                        11,
-                        "#ffe696" if target == i else "#443932",
-                        3,
-                    )
-                    text(
-                        p,
-                        u - 9,
-                        v + 19,
-                        18,
-                        11,
-                        f"{i + 1:02}",
-                        EDGE if target == i else "#fff2db",
-                        7,
-                        True,
-                    )
-                    self.targets.append(
-                        QRectF(ox + (u - 20) * k, oy + (v - 18) * k, 40 * k, 49 * k)
-                    )
 
 
 class Chart(QWidget):
